@@ -90,6 +90,16 @@ export const designSettingsSchema = z.object({
   // dashes like LatestArr's own (#332). Solid keeps every older design as
   // it was.
   topEdge: z.enum(["solid", "airmail"]).default("solid"),
+  // The top edge's colours (#497): the solid line uses `first`, airmail's
+  // dashes use both. null keeps the default (the accent, then airmail blue
+  // or rose), so older designs look as they did. Kept through a change of
+  // style. Strict hex, as these reach the email's style and bgcolor.
+  topEdgeColors: z
+    .object({
+      first: hexColor.nullable().default(null),
+      second: hexColor.nullable().default(null),
+    })
+    .prefault({}),
   // How much of each summary to show: about 30, 60 or 100 words (#359).
   summaryLength: z.enum(["short", "medium", "long"]).default("short"),
   layout: z.enum(["cards", "compact", "grid"]).default("cards"),
@@ -386,7 +396,7 @@ function noticeMarkup(type: NoticeType, p: Palette, font: string): string {
 // This declares support and swaps each of the design's inline colours for
 // its dark counterpart, matched by value, so no element needs its own
 // class. A design that is already dark is left as it is.
-function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType): string {
+function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edge?: TopEdge): string {
   const declare = `<mj-raw><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"></mj-raw>`;
   if (!isLight(p.background)) return `
     ${declare}`;
@@ -422,6 +432,23 @@ function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType): st
   }
   if (p.labelBorder !== p.badgeBorder) {
     rules.push([[`[style*="solid ${p.labelBorder}"]`], `border-color:${d.labelBorder} !important;`, false]);
+  }
+  // A top edge in colours of its own (#497) lightens like the accent does,
+  // so it keeps its contrast on the dark card. The defaults stay as they
+  // always have. Scoped to the edge's own markup, so a colour it shares
+  // with something else only changes the edge.
+  if (edge) {
+    const dark = (colour: string) => mix(colour, "#ffffff", 0.35);
+    if (edge.style === "solid" && edge.custom.first) {
+      rules.push([[`[style*="border-top:4px solid ${edge.first}"]`], `border-top-color:${dark(edge.first)} !important;`, false]);
+    }
+    if (edge.style === "airmail") {
+      for (const key of ["first", "second"] as const) {
+        if (edge.custom[key] && !(key === "second" && edge.second === edge.first)) {
+          rules.push([[`.airmail-edge td[bgcolor="${edge[key]}"]`], `background-color:${dark(edge[key])} !important;`, true]);
+        }
+      }
+    }
   }
   // A notice's tint, bar, icon and glyph (#402), its fallback ink, and a
   // link drawn in the type's colour.
@@ -666,10 +693,26 @@ function isBlue(hex: string): boolean {
   return hue >= 190 && hue <= 250;
 }
 
-function airmailEdge(accent: string): string {
-  // A blue accent pairs with rose instead, so the dashes still alternate.
-  const second = isBlue(accent) ? AIRMAIL_ROSE : AIRMAIL_BLUE;
-  // Each repeat: a dash in the accent, a gap, a blue dash, a gap (4:3:4:3).
+interface TopEdge {
+  style: DesignSettings["topEdge"];
+  first: string;
+  second: string;
+  /** Which colours the design chose, rather than the defaults. */
+  custom: { first: boolean; second: boolean };
+}
+
+// The top edge's colours (#497): the design's own, or the accent and then
+// airmail blue. A blue first dash pairs with rose instead, so the dashes
+// still alternate.
+function topEdgeFor(settings: DesignSettings, accent: string): TopEdge {
+  const { first: ownFirst, second: ownSecond } = settings.topEdgeColors;
+  const first = ownFirst?.toLowerCase() ?? accent;
+  const second = ownSecond?.toLowerCase() ?? (isBlue(first) ? AIRMAIL_ROSE : AIRMAIL_BLUE);
+  return { style: settings.topEdge, first, second, custom: { first: ownFirst !== null, second: ownSecond !== null } };
+}
+
+function airmailEdge(first: string, second: string): string {
+  // Each repeat: the first dash, a gap, the second dash, a gap (4:3:4:3).
   const unit = 100 / (14 * AIRMAIL_REPEATS);
   const cell = (colour: string | null, units: number) => {
     const width = `${(unit * units).toFixed(3)}%`;
@@ -678,7 +721,7 @@ function airmailEdge(accent: string): string {
       : `<td width="${width}" height="4" style="width:${width};height:4px;line-height:4px;font-size:0;">&nbsp;</td>`;
   };
   const cells = Array.from({ length: AIRMAIL_REPEATS }, () =>
-    [cell(accent, 4), cell(null, 3), cell(second, 4), cell(null, 3)].join(""),
+    [cell(first, 4), cell(null, 3), cell(second, 4), cell(null, 3)].join(""),
   ).join("");
   // Straight in the wrapper, not in a column: a column puts raw markup
   // inside a <tbody>, where a table isn't allowed and browsers move it out.
@@ -854,6 +897,7 @@ function hasDarkLogo(settings: DesignSettings): boolean {
 
 export function buildDesignMjml(settings: DesignSettings, options: { darkModeMarker?: boolean } = {}): string {
   const p = paletteFor(settings);
+  const edge = topEdgeFor(settings, p.accent);
   const font = EMAIL_FONTS[settings.font].stack;
   const css = sanitizeCss(settings.customCss).trim();
   const customCss = css ? `\n    <mj-style inline="inline">${css}</mj-style>` : "";
@@ -861,7 +905,7 @@ export function buildDesignMjml(settings: DesignSettings, options: { darkModeMar
   const noticeType = notice.title || notice.body ? notice.type : undefined;
   const darkMode = options.darkModeMarker
     ? `\n    ${DARK_MODE_MARKER}`
-    : darkModeHead(p, hasDarkLogo(settings), noticeType);
+    : darkModeHead(p, hasDarkLogo(settings), noticeType, edge);
   const head = `\n  <mj-head>${darkMode}${customCss}\n  </mj-head>`;
 
   // Without a lookback window (a code path only tests use) there's no date
@@ -948,12 +992,11 @@ ${button(p, font, "secondary", settings.buttons)}
       </mj-column>
     </mj-section>${ctaPlacement === "afterIntro" ? ctas : ""}`;
 
-  // The card's top edge: the accent as a border, or the airmail stripe as
-  // its first row.
+  // The card's top edge: a border, or the airmail stripe as its first row.
   const cardTop =
-    settings.topEdge === "airmail"
-      ? `border-radius="14px" padding="0 0 16px">${airmailEdge(p.accent)}`
-      : `border-top="4px solid ${p.accent}" border-radius="14px" padding="12px 0 16px">`;
+    edge.style === "airmail"
+      ? `border-radius="14px" padding="0 0 16px">${airmailEdge(edge.first, edge.second)}`
+      : `border-top="4px solid ${edge.first}" border-radius="14px" padding="12px 0 16px">`;
 
   return `
 <mjml>${head}

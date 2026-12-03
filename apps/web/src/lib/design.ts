@@ -121,6 +121,8 @@ export interface DesignSettings {
   logo: DesignLogo;
   showLookbackLine: boolean;
   topEdge: DesignTopEdge;
+  /** The top edge's colours (#497): null keeps the default. Solid uses `first`. */
+  topEdgeColors: { first: string | null; second: string | null };
   /** About 30, 60 or 100 words of each summary (#359). */
   summaryLength: DesignSummaryLength;
   layout: DesignLayout;
@@ -169,6 +171,7 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
   },
   showLookbackLine: true,
   topEdge: "solid",
+  topEdgeColors: { first: null, second: null },
   summaryLength: "short",
   layout: "cards",
   show: { poster: true, badge: true, subtitle: true, details: true, overview: true, dates: true },
@@ -216,6 +219,7 @@ export function withDesignDefaults(settings: Partial<DesignSettings> | null | un
     buttons: { ...DEFAULT_DESIGN_SETTINGS.buttons, ...value.buttons },
     logo: { ...DEFAULT_DESIGN_SETTINGS.logo, ...value.logo },
     show: { ...DEFAULT_DESIGN_SETTINGS.show, ...value.show },
+    topEdgeColors: { ...DEFAULT_DESIGN_SETTINGS.topEdgeColors, ...value.topEdgeColors },
     sections: {
       ...DEFAULT_DESIGN_SETTINGS.sections,
       ...value.sections,

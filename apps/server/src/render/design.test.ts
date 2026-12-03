@@ -180,6 +180,69 @@ describe("buildDesignMjml", () => {
     expect(blue.match(/bgcolor="#c31d4c"/g)).toHaveLength(12);
   });
 
+  // #497: the top edge's colours can be chosen; left alone, nothing changes.
+  describe("top edge colours", () => {
+    it("keeps the default colours, with no dark-mode rules of their own", async () => {
+      const solid = await render(DEFAULT_DESIGN_SETTINGS);
+      expect(DEFAULT_DESIGN_SETTINGS.topEdgeColors).toEqual({ first: null, second: null });
+      expect(solid).toContain("border-top:4px solid #c31d4c");
+      expect(solid).not.toContain("border-top-color:");
+
+      const airmail = await render(design({ topEdge: "airmail" }));
+      expect(airmail.match(/bgcolor="#c31d4c"/g)).toHaveLength(12);
+      expect(airmail.match(/bgcolor="#2f5fb8"/g)).toHaveLength(12);
+      expect(airmail).not.toContain(".airmail-edge td[bgcolor");
+    });
+
+    it("draws the solid line in its own colour, lightened in dark mode", async () => {
+      const html = await render(design({ topEdgeColors: { first: "#0B6E4F" } }));
+      expect(html).toContain("border-top:4px solid #0b6e4f");
+      expect(html).not.toContain("border-top:4px solid #c31d4c");
+      expect(html).toContain('[style*="border-top:4px solid #0b6e4f"] { border-top-color:#60a18d !important; }');
+      expect(html).toContain('[data-ogsc] [style*="border-top:4px solid #0b6e4f"]');
+    });
+
+    it("draws airmail's dashes in their own colours, lightened in dark mode", async () => {
+      const html = await render(design({ topEdge: "airmail", topEdgeColors: { first: "#0b6e4f", second: "#f2a900" } }));
+      expect(html.match(/<td [^>]*bgcolor="#0b6e4f"/g)).toHaveLength(12);
+      expect(html.match(/<td [^>]*bgcolor="#f2a900"/g)).toHaveLength(12);
+      expect(html).not.toContain('bgcolor="#2f5fb8"');
+      expect(html).toContain('.airmail-edge td[bgcolor="#0b6e4f"] { background-color:#60a18d !important; }');
+      expect(html).toContain('[data-ogsb] .airmail-edge td[bgcolor="#f2a900"] { background-color:#f7c759 !important; }');
+    });
+
+    it("pairs a default second dash with the first dash's colour, rose when it's blue", async () => {
+      const green = await render(design({ topEdge: "airmail", topEdgeColors: { first: "#0b6e4f" } }));
+      expect(green.match(/bgcolor="#2f5fb8"/g)).toHaveLength(12);
+      // Only the chosen colour gets a dark-mode rule.
+      expect(green).not.toContain('td[bgcolor="#2f5fb8"]');
+
+      const blue = await render(design({ topEdge: "airmail", topEdgeColors: { first: "#2563eb" } }));
+      expect(blue.match(/bgcolor="#c31d4c"/g)).toHaveLength(12);
+    });
+
+    it("keeps the chosen colours when the style changes", async () => {
+      const settings = design({ topEdge: "airmail", topEdgeColors: { first: "#123456", second: "#f2a900" } });
+      const solid = await render({ ...settings, topEdge: "solid" });
+      expect(solid).toContain("border-top:4px solid #123456");
+      expect(solid).not.toContain("airmail-edge");
+      expect(designSettingsSchema.parse({ ...settings, topEdge: "solid" }).topEdgeColors).toEqual(settings.topEdgeColors);
+    });
+
+    it("leaves an already dark design's edge alone in dark mode", async () => {
+      const html = await render(design({ colors: { background: "#101820", text: "#f0f0f0" }, topEdgeColors: { first: "#0b6e4f" } }));
+      expect(html).toContain("border-top:4px solid #0b6e4f");
+      expect(html).not.toContain("border-top-color:");
+    });
+
+    it("only takes 6-digit hex colours, as they reach the email's style and bgcolor", () => {
+      for (const bad of ["red", "#fff", "#0b6e4f;background:url(x)", '#0b6e4f" onload="x', "0b6e4f"]) {
+        expect(designSettingsSchema.safeParse({ topEdgeColors: { first: bad } }).success, bad).toBe(false);
+        expect(designSettingsSchema.safeParse({ topEdgeColors: { second: bad } }).success, bad).toBe(false);
+      }
+    });
+  });
+
   it("groups a series' new episodes into one row by default, and lists them separately when that's off", async () => {
     const episodes = [1, 2, 3].map((n) =>
       item({ id: `e${n}`, title: "Night Shift", kind: "tv_episode", subtitle: `S02E0${n} - Part ${n}` }),

@@ -30,7 +30,16 @@ import {
   type Newsletter,
   type Template,
 } from "@/lib/api";
-import { type AdvancedColour, contrastWarnings, effectiveColour, isDarkBackground, MIN_CONTRAST, parseHexColour } from "@/lib/colour";
+import {
+  type AdvancedColour,
+  contrastWarnings,
+  effectiveColour,
+  isBlue,
+  isDarkBackground,
+  MIN_CONTRAST,
+  parseHexColour,
+  topEdgeColours,
+} from "@/lib/colour";
 import {
   type DesignButtons,
   type DesignContent,
@@ -88,10 +97,11 @@ const DETAILS: { key: keyof DesignSettings["show"]; label: string }[] = [
   { key: "dates", label: "Added and release dates" },
 ];
 
-// The card's top edge (#332). Airmail uses the accent and airmail blue.
+// The card's top edge (#332). Airmail uses the accent and airmail blue
+// unless the design chooses its own colours (#497).
 const TOP_EDGES: { value: DesignTopEdge; label: string }[] = [
-  { value: "solid", label: "A line in the accent" },
-  { value: "airmail", label: "Airmail stripe (accent and blue)" },
+  { value: "solid", label: "Solid line" },
+  { value: "airmail", label: "Airmail stripe" },
 ];
 
 const SUMMARY_LENGTHS: { value: DesignSummaryLength; label: string }[] = [
@@ -387,6 +397,61 @@ function AccentColours({
                 onClick={() => onChange(key, null)}
                 aria-label={`${label}: use the ${key === "buttonText" ? "default" : "accent"}`}
                 title="Reset"
+              >
+                <X />
+              </Button>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// The top edge's colours (#497): one for the solid line, two for airmail's
+// dashes. Each shows what it is now; Reset goes back to the default. Both
+// are kept when the style changes.
+function TopEdgeColours({
+  settings,
+  onChange,
+}: {
+  settings: DesignSettings;
+  onChange: (key: "first" | "second", value: string | null) => void;
+}) {
+  const shown = topEdgeColours(settings);
+  const fields: { key: "first" | "second"; label: string; fallback: string }[] =
+    settings.topEdge === "airmail"
+      ? [
+          { key: "first", label: "First dash", fallback: "Follows the accent" },
+          {
+            key: "second",
+            label: "Second dash",
+            fallback: isBlue(shown.first) ? "Rose, as the first dash is blue" : "Airmail blue",
+          },
+        ]
+      : [{ key: "first", label: "Line colour", fallback: "Follows the accent" }];
+  return (
+    <ul className="flex flex-col gap-2">
+      {fields.map(({ key, label, fallback }) => {
+        const own = settings.topEdgeColors[key];
+        return (
+          <li key={key} className="flex items-center gap-1">
+            <ColourField
+              id={`design-top-edge-${key}`}
+              label={label}
+              value={shown[key]}
+              note={own ? undefined : fallback}
+              onChange={(value) => onChange(key, value)}
+            />
+            {own ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="ml-auto size-7"
+                onClick={() => onChange(key, null)}
+                aria-label={`${label}: use the default`}
+                title="Use default"
               >
                 <X />
               </Button>
@@ -1173,6 +1238,10 @@ export function DesignEditorPage() {
                 value={settings.topEdge}
                 options={TOP_EDGES}
                 onChange={(topEdge) => update((c) => ({ ...c, topEdge }))}
+              />
+              <TopEdgeColours
+                settings={settings}
+                onChange={(key, value) => update((c) => ({ ...c, topEdgeColors: { ...c.topEdgeColors, [key]: value } }))}
               />
             </Section>
 

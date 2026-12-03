@@ -290,9 +290,43 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
   it("chooses an airmail stripe for the top edge", async () => {
     renderEditor();
     await screen.findByTitle("Design preview");
-    expect(screen.getByLabelText("Top edge")).toHaveTextContent("A line in the accent");
-    selectOption(screen.getByLabelText("Top edge"), "Airmail stripe (accent and blue)");
+    expect(screen.getByLabelText("Top edge")).toHaveTextContent("Solid line");
+    selectOption(screen.getByLabelText("Top edge"), "Airmail stripe");
     await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdge).toBe("airmail"));
+  });
+
+  // #497: the top edge's own colours, one for solid and two for airmail.
+  it("chooses the top edge's colours, keeping them when the style changes", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByTitle("Design preview");
+
+    // Solid: one colour, following the accent until it's chosen.
+    expect(screen.getByLabelText("Line colour")).toHaveValue("#c31d4c");
+    expect(screen.queryByLabelText("Second dash")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Line colour: use the default" })).not.toBeInTheDocument();
+    fireEvent.input(screen.getByLabelText("Line colour"), { target: { value: "#0b6e4f" } });
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdgeColors).toEqual({ first: "#0b6e4f", second: null }));
+
+    // Airmail: two, the first kept from the solid line.
+    selectOption(screen.getByLabelText("Top edge"), "Airmail stripe");
+    expect(screen.getByLabelText("First dash")).toHaveValue("#0b6e4f");
+    expect(screen.getByLabelText("Second dash")).toHaveValue("#2f5fb8");
+    expect(screen.getByText("Airmail blue")).toBeInTheDocument();
+    fireEvent.input(screen.getByLabelText("Second dash"), { target: { value: "#f2a900" } });
+    await waitFor(() =>
+      expect(previewBodies.at(-1)?.settings).toMatchObject({ topEdge: "airmail", topEdgeColors: { first: "#0b6e4f", second: "#f2a900" } }),
+    );
+
+    // Use default goes back to following the accent; a blue first dash
+    // pairs with rose.
+    await user.click(screen.getByRole("button", { name: "Second dash: use the default" }));
+    fireEvent.input(screen.getByLabelText("First dash"), { target: { value: "#2563eb" } });
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdgeColors).toEqual({ first: "#2563eb", second: null }));
+    expect(screen.getByLabelText("Second dash")).toHaveValue("#c31d4c");
+    await user.click(screen.getByRole("button", { name: "First dash: use the default" }));
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdgeColors).toEqual({ first: null, second: null }));
+    expect(screen.getByLabelText("First dash")).toHaveValue("#c31d4c");
   });
 
   it("chooses how long summaries are, and hides the choice with summaries off", async () => {
@@ -353,7 +387,8 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
-    expect(screen.getAllByText("Follows the accent")).toHaveLength(4);
+    // Four advanced colours, and the top edge's line (#497).
+    expect(screen.getAllByText("Follows the accent")).toHaveLength(5);
     // #394: every button starts outlined, so Button text has no effect yet.
     expect(screen.getByText("Not used: every button is outlined")).toBeInTheDocument();
 
