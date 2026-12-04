@@ -16,6 +16,7 @@ import { backfillUnsubscribedAddresses } from "./mailer/unsubscribe-list.js";
 import { migrateContentIntoDesigns } from "./render/migrate-content-into-designs.js";
 import { encryptionKeyProblem, getEncryptionKey } from "./secrets.js";
 import { startScheduler } from "./scheduler/engine.js";
+import { UpdateChecker } from "./update-check.js";
 
 const keyProblem = encryptionKeyProblem();
 if (keyProblem) {
@@ -54,7 +55,16 @@ backupScheduler.refresh();
 // only registers static serving when the path actually exists.
 const staticRoot =
   process.env.STATIC_ROOT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
-const app = await buildApp(db, scheduler, { staticRoot, backups: { ctx: backups, scheduler: backupScheduler } });
+// Once now, then daily, unless LATESTARR_UPDATE_CHECK=false (#495).
+const updates = new UpdateChecker({ current: appVersion, logger });
+updates.start();
+if (!updates.status().enabled) logger.info("Update check is off (LATESTARR_UPDATE_CHECK=false)");
+
+const app = await buildApp(db, scheduler, {
+  staticRoot,
+  backups: { ctx: backups, scheduler: backupScheduler },
+  updates,
+});
 
 const port = Number(process.env.PORT ?? 3000);
 

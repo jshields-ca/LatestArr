@@ -5,6 +5,7 @@ import { ChevronDown, LogOut, Menu, Pencil, Sparkles, Star } from "lucide-react"
 
 import { useAuth } from "@/components/auth-provider";
 import { Logo } from "@/components/logo";
+import { UpdateDialog, UpdateMarker, useAdminUpdate, VersionLabel } from "@/components/update-notice";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -95,6 +96,9 @@ function StarPopoverContent() {
  */
 function SidebarFoot() {
   const [version, setVersion] = useState<string | null>(null);
+  // For admins: the update check's answer (#495).
+  const update = useAdminUpdate();
+  const openUpdate = update ? () => update.setOpen(true) : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -111,49 +115,51 @@ function SidebarFoot() {
   }, []);
 
   return (
-    <div className="flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-      <div className="flex min-w-0 items-center gap-3">
-        {version ? (
-          <span className="font-mono tracking-tight" title="The version of LatestArr that's running">
-            v{version}
-          </span>
-        ) : null}
-        <a
-          href={DOCS_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="-my-1 rounded-sm py-1 underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Docs
-        </a>
+    <div className="flex flex-col gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      {update?.notice && update.status.latest && openUpdate ? (
+        <UpdateMarker version={update.status.latest.version} security={update.security} onOpen={openUpdate} />
+      ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          {version ? <VersionLabel version={version} onOpen={openUpdate} /> : null}
+          <a
+            href={DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="-my-1 rounded-sm py-1 underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Docs
+          </a>
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5">
+          <a
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            title="View on GitHub"
+            aria-label="View on GitHub"
+            className={iconLinkClassName}
+          >
+            <GitHubMark className="size-4" />
+          </a>
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label="Star on GitHub"
+                title="Star on GitHub"
+                className="star-glow star-glow-intro -m-1.5 p-1.5 text-amber-500 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm"
+              >
+                <Star className="size-4 fill-current" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end">
+              <StarPopoverContent />
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2.5">
-        <a
-          href={REPO_URL}
-          target="_blank"
-          rel="noreferrer"
-          title="View on GitHub"
-          aria-label="View on GitHub"
-          className={iconLinkClassName}
-        >
-          <GitHubMark className="size-4" />
-        </a>
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="Star on GitHub"
-              title="Star on GitHub"
-              className="star-glow star-glow-intro -m-1.5 p-1.5 text-amber-500 hover:text-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm"
-            >
-              <Star className="size-4 fill-current" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent side="top" align="end">
-            <StarPopoverContent />
-          </PopoverContent>
-        </Popover>
-      </div>
+      {update ? <UpdateDialog status={update.status} open={update.open} onOpenChange={update.setOpen} /> : null}
     </div>
   );
 }

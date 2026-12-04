@@ -174,6 +174,16 @@ Write them last. changesets/action rebuilds the Version Packages branch from `ma
 
 For screenshots, drag an image into any GitHub comment box, copy the link GitHub generates, and paste it into the file as `![Description](link)`. Breaking changes or manual upgrade steps go under a `### Before you upgrade` heading in the same file.
 
+### Security releases
+
+When a release fixes a security problem that affects running LatestArr, add this line on its own to the release's highlights file (anywhere, outside the template's comments):
+
+```html
+<!-- latestarr:security -->
+```
+
+`scripts/build-release-notes.mjs` carries it into the GitHub Release body, where readers don't see it. The app's update check (`apps/server/src/update-check.ts`) looks for it: admins then see a stronger update notice and a banner on the dashboard linking to the security docs. Leave it off for fixes that don't reach the running app, such as advisories on development tools, so the banner keeps meaning something. Add the version's entry to the site's security page (`/docs/security#xyz`) too, since the banner links there.
+
 ## Testing in-progress work without a release
 
 `ghcr.io/jshields-ca/latestarr:dev` is a floating image rebuilt on every push to the `dev` branch (`.github/workflows/dev-image.yml`), separate from the tagged `:latest`/`:vX.Y.Z` images `release.yml` cuts. It exists so in-progress work can be pulled onto a real box without going through the version/changelog/GitHub Release flow above.

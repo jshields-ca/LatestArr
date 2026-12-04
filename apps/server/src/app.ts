@@ -15,6 +15,7 @@ import { tautulliAdapter } from "@latestarr/adapter-tautulli";
 import type { Db } from "@latestarr/db";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import { loadOidcConfigFromEnv } from "./auth/oidc-config.js";
+import { requireAuth } from "./http/require-auth.js";
 import { requireSameOrigin } from "./http/require-same-origin.js";
 import { registerAuthRoutes } from "./http/routes/auth.js";
 import { type BackupRouteOptions, registerBackupRoutes } from "./http/routes/backups.js";
@@ -32,6 +33,7 @@ import { registerTemplateRoutes } from "./http/routes/templates.js";
 import { registerUserRoutes } from "./http/routes/users.js";
 import { logger } from "./logger.js";
 import type { SchedulerHandle } from "./scheduler/engine.js";
+import { UpdateChecker } from "./update-check.js";
 
 // Read once at module load rather than per-request — the version can't
 // change without a restart anyway. `pnpm deploy` (used by the Docker
@@ -62,6 +64,10 @@ export interface BuildAppOptions {
   // The database's backup folder and schedule. Tests that don't exercise
   // backups leave it out, and the backup routes then answer 503.
   backups?: BackupRouteOptions;
+  // The daily check for a newer release (#495). Only index.ts passes one
+  // that's started; without it the endpoint reports the check as off, so
+  // no test ever reaches GitHub.
+  updates?: UpdateChecker;
 }
 
 // scheduler is optional and undefined in every test: starting real cron
@@ -174,6 +180,15 @@ export async function buildApp(
       // sidebar so a self-hoster can tell what version they're running
       // at a glance without checking the container image tag.
       api.get("/version", async () => ({ version: appVersion }));
+
+      // Whether a newer release is out (#495): admins only, since showing
+      // it publicly would point attackers at unpatched installs. Reads the
+      // server's cached answer; the browser never contacts GitHub.
+      const updates = options.updates ?? new UpdateChecker({ current: appVersion, enabled: false, logger });
+      void api.register(async (scope) => {
+        scope.addHook("preHandler", requireAuth(db, { read: "admin", write: "admin" }));
+        scope.get("/update", async () => updates.status());
+      });
 
       registerAuthRoutes(api, db, { oidcEnabled: loadOidcConfigFromEnv() !== null });
       registerOidcRoutes(api, db);

@@ -21,6 +21,20 @@ export function highlightsPath(version) {
   return path.join(rootDir, ".github", "release-highlights", `v${version}.md`);
 }
 
+// A release whose fixes affect running installs says so with this comment
+// in its highlights file (#495). Comments are stripped from the highlights
+// below, so the marker is carried into the release body on its own line,
+// where readers don't see it and the app's update check
+// (apps/server/src/update-check.ts) looks for it to show a stronger notice.
+// Leave it off for fixes that don't reach the running app, such as
+// advisories on development tools.
+export const SECURITY_MARKER = "<!-- latestarr:security -->";
+
+export function isSecurityRelease(version) {
+  const file = highlightsPath(version);
+  return existsSync(file) && readFileSync(file, "utf8").includes(SECURITY_MARKER);
+}
+
 // HTML comments are stripped so the reminder template (all comments) counts
 // as "not written yet" rather than publishing an empty Highlights section.
 function stripHtmlComments(text) {
@@ -98,6 +112,8 @@ export function buildReleaseNotes(version, previousTag = findPreviousTag(version
   const tag = `v${version}`;
   const toRef = git(["rev-parse", "--verify", "--quiet", tag]) ? tag : "HEAD";
   const parts = [];
+
+  if (isSecurityRelease(version)) parts.push(SECURITY_MARKER);
 
   const highlights = readHighlights(version);
   if (highlights) parts.push(`## Highlights\n\n${highlights}`);

@@ -155,6 +155,30 @@ export function getVersion(): Promise<{ version: string }> {
   return apiFetch<{ version: string }>("/version");
 }
 
+/** A newer release, as the server's daily check found it (#495). */
+export interface LatestRelease {
+  version: string;
+  publishedAt: string | null;
+  /** The GitHub release page, built by the server from the version. */
+  url: string;
+  /** The release notes carry the security marker. */
+  security: boolean;
+}
+
+export interface UpdateStatus {
+  /** false when LATESTARR_UPDATE_CHECK=false. */
+  enabled: boolean;
+  current: string;
+  latest: LatestRelease | null;
+  updateAvailable: boolean;
+  checkedAt: string | null;
+}
+
+/** Admins only. The server's cached answer; the browser never contacts GitHub. */
+export function getUpdateStatus(): Promise<UpdateStatus> {
+  return apiFetch<UpdateStatus>("/update");
+}
+
 export function getCurrentUser(): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>("/auth/me");
 }
