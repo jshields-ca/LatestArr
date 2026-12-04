@@ -11,6 +11,84 @@ means in practice.
 Releases are cut with [Changesets](https://github.com/changesets/changesets);
 see `CONTRIBUTING.md` for how to add a changeset to a PR.
 
+## [0.13.2] - 2026-12-04
+
+### New
+
+- Designs can choose the colours of the count bubbles under the date range (**23 episodes**, **9 movies**). **Count text** and **Count background** are under **Colours and font → More colours**. Until you set them, they follow **Secondary text** and the page tint, so existing designs look exactly as they did. Each bubble also has a `latestarr-count` class you can target from **Custom CSS**. ([#518](https://github.com/jshields-ca/LatestArr/issues/518)) ([#519](https://github.com/jshields-ca/LatestArr/pull/519))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New `colors.countText` and `colors.countBackground` design settings, each a 6-digit hex colour or `null` for the default. They use the same strict hex check as the rest of the palette, as they reach the email's `style` attribute; anything else is rejected with 400.
+  - When Count text is set, the bubble's outline is drawn from it the way the default outline is drawn from Secondary text. The design editor checks the pair's contrast once either colour is set.
+  - In dark mode, chosen colours get dark versions like Secondary text and the label background do. These rules are scoped to `.latestarr-count`, so a colour the bubbles share with other text only changes the bubbles.
+  - Custom CSS needs `!important` to override the bubbles' inline colours, for example `.latestarr-count { color: #0b5394 !important; }`. Colours set this way aren't adjusted for dark mode.
+  - Applies to designs built from options. Designs switched to code keep the markup they have.
+
+  </details>
+
+- Designs can choose the colours of the card's **Top edge**: one for a solid line, two for the airmail stripe's dashes. Each starts out following the accent (and airmail blue, or rose when the first dash is blue), and **Use default** puts it back. Switching between Solid and Airmail keeps the colours you chose. Existing designs look exactly as they did. The style options are now named **Solid line** and **Airmail stripe**. ([#513](https://github.com/jshields-ca/LatestArr/pull/513))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New `topEdgeColors: { first, second }` design setting, each a 6-digit hex colour or `null` for the default. Values are validated with the same strict hex check as the palette, as they reach the email's `style` and `bgcolor` attributes; anything else is rejected with 400.
+  - In dark mode, chosen colours lighten the way the accent does (35% towards white), so the edge keeps its contrast on the dark card. The default colours are unchanged in dark mode, as before.
+  - Applies to designs built from options. Designs switched to code keep the markup they have.
+
+  </details>
+
+- Admins see when a newer LatestArr release is out. **Update available** appears at the foot of the sidebar; click it, or the version number, for the release date, links to what's new and the upgrade notes, and the command to update. A release that fixes a security problem shows **Security update** instead, with a banner on the dashboard. **Hide until the next release** puts it away. Only admins see any of this. ([#516](https://github.com/jshields-ca/LatestArr/pull/516))
+
+  Once a day LatestArr asks GitHub for its latest release. The request carries nothing about your install, and GitHub sees only the server's IP address, as it does when Docker pulls the image. Set `LATESTARR_UPDATE_CHECK=false` to turn it off, and then no request is made.
+
+  <details>
+  <summary>Technical details</summary>
+
+  - `UpdateChecker` (`apps/server/src/update-check.ts`) fetches `https://api.github.com/repos/jshields-ca/LatestArr/releases/latest` at startup and every 24 hours, with a generic `User-Agent`, a 10-second timeout, redirects refused and a 1 MB cap. The answer is validated with zod; only the version (strict `X.Y.Z`), the date and a release URL built from the version are kept. Drafts and pre-releases are skipped. A failed check is logged at debug level and keeps the last good answer.
+  - `GET /api/update` (admins only, added to `security.test.ts`) returns the cached status. `/api/version` is unchanged. The browser never contacts GitHub, and no fetched text is rendered: the site links (`/docs/changelog#0132`, `/docs/installation/upgrading#upgrading-to-0132`, `/docs/security#0132`) are built from the version number.
+  - A security release carries `<!-- latestarr:security -->` in its highlights file; `scripts/build-release-notes.mjs` keeps it in the release body (see "Security releases" in CONTRIBUTING.md).
+  - Dismissing is per user, in the browser (`latestarr:update-dismissed:<user id>`).
+  - `LATESTARR_UPDATE_CHECK` is passed through `docker-compose.yml` and documented in `.env.example` and `docs/self-hosting.md`, with a new "What LatestArr connects to" section.
+
+  </details>
+
+### Improved
+
+- The browser tab icon now follows your browser's light or dark mode, like the logo in the app: the rose stamp on a light tab, the paper stamp on a dark one. If your browser was still showing the old rose tile from 0.12, it now picks up the current icon. ([#514](https://github.com/jshields-ca/LatestArr/issues/514)) ([#515](https://github.com/jshields-ca/LatestArr/pull/515))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - `favicon.svg` holds both small stamps and switches with a `prefers-color-scheme` media query. It's generated by `docs/assets/brand/generate.mjs`, which also writes it to `docs/assets/brand/favicon.svg`. The PNG fallback (`favicon-32.png`) is unchanged.
+  - The web build adds a content hash to the icon and manifest links in `index.html` (`/favicon.svg?v=8d4d7ab8`). Browsers cache favicons by URL, so a changed icon now gets a new URL. The files themselves keep their names.
+
+  </details>
+
+- Jellyfin is confirmed working for movies and TV, on Jellyfin 12.4. Thanks to [chiefcastor](https://github.com/chiefcastor) for testing it ([Discussion #517](https://github.com/jshields-ca/LatestArr/discussions/517)). When you add a Jellyfin source, the note in the dialog now only asks for reports on books and audiobooks, which haven't been confirmed yet. Emby still needs testers. ([#519](https://github.com/jshields-ca/LatestArr/pull/519))
+
+- The line above the list on **Recipients** that explains **Inactive** and **Unsubscribed** now links to the docs, which cover the difference in more detail. ([#506](https://github.com/jshields-ca/LatestArr/pull/506))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - Links `https://www.latestarr.app/docs/recipients#active-inactive-and-unsubscribed`, opened in a new tab with `rel="noreferrer"`, like the other docs links in the app.
+
+  </details>
+
+### Other
+
+- **Security:** Cleared GitHub's critical advisory for `cross-spawn` ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), a command injection when spawning batch files on Windows. It didn't affect running LatestArr: `cross-spawn` only comes in through ESLint, a development tool, and isn't in the Docker image, which runs on Linux. No action is needed beyond updating as usual. ([#513](https://github.com/jshields-ca/LatestArr/pull/513))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - `pnpm.overrides` pins `cross-spawn@7` to `^7.1.2` (was 7.0.6 through `eslint`), as for `glob` and `minimatch`. `pnpm audit` reports no known vulnerabilities.
+  - `pnpm why --prod cross-spawn` finds nothing: it's a dev dependency only. The override can go once ESLint requires 7.1 or later itself.
+
+  </details>
+
 ## [0.13.1] - 2026-11-27
 
 ### New
