@@ -10,6 +10,8 @@ node docs/assets/brand/generate.mjs
 
 That rewrites the SVGs and PNGs in this folder, the web UI's favicon and app icons (`apps/web/public`), and the geometry the in-app logo draws from (`apps/web/src/components/logo-geometry.ts`).
 
+The web UI's build adds a hash of each icon file to its link in `index.html` (`/favicon.svg?v=…`, see `versionIconLinks` in `apps/web/vite.config.ts`). Browsers keep a favicon for a long time by its URL, so this is what makes a new icon replace a cached one. latestarr.app gets the same from Next.js, which hashes `app/icon.svg` and `app/apple-icon.png` itself; copy `favicon.svg` there as `app/icon.svg`.
+
 The social images are rendered from `social-preview.html` in a headless browser, at 1280×640 (`../social-preview.png`, for GitHub and the README) and 1200×630 (`og-image.png`, for latestarr.app's Open Graph and Twitter cards). Pass `?w=&h=` to render other sizes. They show the paper stamp and wordmark on navy beside a real newsletter (`social-newsletter.png`: the design editor's sample content with the airmail top edge, captured at 640px wide and 2x). Retake that screenshot when the newsletter's look changes.
 
 The stamp has a postmark over its corner, as on the sign-in card and latestarr.app, dated with the release in UTC. The date is `RELEASED` in `social-preview.html`. Change it and render both images again at each minor release (0.14.0, 0.15.0); patch releases keep the minor's date.
@@ -20,7 +22,8 @@ The stamp has a postmark over its corner, as on the sign-in card and latestarr.a
 | --- | --- |
 | `mark.svg` | **The mark on light backgrounds.** A rose stamp with a white L. |
 | `mark-on-dark.svg` | **The mark on dark backgrounds.** A white paper stamp with a rose L. |
-| `mark-small.svg`, `mark-small-on-dark.svg` | The same two, drawn with five perforations a side for sizes under 24px. The favicon is `mark-small.svg`. |
+| `mark-small.svg`, `mark-small-on-dark.svg` | The same two, drawn with five perforations a side for sizes under 24px. |
+| `favicon.svg` | **The browser tab icon.** Both small stamps in one file: the rose stamp when the browser is in light mode, the paper stamp in dark mode (a `prefers-color-scheme` media query). The PNG fallback, `favicon-32.png`, is the rose stamp. |
 | `mark-mono.svg` | One colour (black), with the L cut out, for single-colour printing and stencils. |
 | `icon.svg` | **The app icon.** The paper stamp on a navy tile, for phone home screens and avatars, which need a filled square. |
 | `icon-maskable.svg` | Full-bleed navy square with the stamp in the 80% safe zone, for Android and PWA maskable icons. |

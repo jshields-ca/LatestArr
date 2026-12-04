@@ -100,6 +100,15 @@ export const icons = {
   // The app icon: phones need a filled square behind an icon, so the tile
   // survives here only.
   "icon.svg": svg(`<rect width="64" height="64" rx="15" fill="${C.navy}"/>` + centred(stamp(PAPER_STAMP), 0.7)),
+  // The browser tab icon. It follows the browser's colour scheme, as the
+  // in-app logo follows the theme: the rose stamp on a light tab strip and
+  // the paper stamp on a dark one, both in the small drawing. Masks stay
+  // usable inside a hidden group, so each stamp keeps its own IDs.
+  "favicon.svg": svg(
+    `<style>.dark{display:none}@media (prefers-color-scheme:dark){.light{display:none}.dark{display:inline}}</style>` +
+      `<g class="light">${stamp(ROSE_STAMP, { id: "fl", drawing: "small" })}</g>` +
+      `<g class="dark">${stamp(PAPER_STAMP, { id: "fd", drawing: "small" })}</g>`,
+  ),
 };
 
 // A full-bleed square for Android's maskable icons: the stamp inside the
@@ -134,10 +143,13 @@ async function main() {
     ].join("\n"),
   );
 
-  // The web UI serves these from apps/web/public. A browser tab can be light
-  // or dark, so the favicon is the rose stamp, in the small drawing.
+  // The web UI serves these from apps/web/public. The SVG favicon follows
+  // the browser's colour scheme; the PNG fallback (for browsers without SVG
+  // favicons, like older Safari) is the rose stamp, which reads on both.
+  // Their URLs carry a content hash (apps/web/icon-versions.ts), so a new
+  // icon reaches browsers that cached the old one.
   const pub = join(ROOT, "apps", "web", "public");
-  writeFileSync(join(pub, "favicon.svg"), icons["mark-small.svg"]);
+  writeFileSync(join(pub, "favicon.svg"), icons["favicon.svg"]);
   const png = async (source, size, file, density = 72) =>
     sharp(Buffer.from(source), { density: Math.max(density, (size / 64) * 72 * 4) }).resize(size, size).png().toFile(file);
   await png(icons["mark-small.svg"], 32, join(pub, "favicon-32.png"));
