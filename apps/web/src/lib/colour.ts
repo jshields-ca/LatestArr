@@ -51,9 +51,19 @@ const DEFAULT_ACCENT = "#c31d4c";
 const DEFAULT_BACKGROUND = "#ffffff";
 const DEFAULT_ACCENT_TINT = "#fbe4ea";
 
-export type AdvancedColour = "labelText" | "labelBackground" | "buttonBackground" | "buttonText" | "link";
+export type AdvancedColour =
+  | "labelText"
+  | "labelBackground"
+  | "buttonBackground"
+  | "buttonText"
+  | "link"
+  | "countText"
+  | "countBackground";
 
-/** What each advanced colour is when it isn't set: it follows the accent. */
+/**
+ * What each advanced colour is when it isn't set: most follow the accent;
+ * the count bubbles (#518) follow Secondary text on the page tint.
+ */
 export function effectiveColour(colors: DesignSettings["colors"], key: AdvancedColour): string {
   const own = colors[key];
   if (own) return own.toLowerCase();
@@ -66,6 +76,10 @@ export function effectiveColour(colors: DesignSettings["colors"], key: AdvancedC
         : mix(accent, background, 0.85);
     case "buttonText":
       return "#ffffff";
+    case "countText":
+      return colors.muted.toLowerCase();
+    case "countBackground":
+      return mix(background, accent, 0.045);
     default:
       return accent;
   }
@@ -87,6 +101,11 @@ export function contrastWarnings(settings: DesignSettings): ContrastWarning[] {
     ["Label text on the label background", effectiveColour(colors, "labelText"), effectiveColour(colors, "labelBackground")],
     ["Links on the background", effectiveColour(colors, "link"), colors.background],
   ];
+  // The count bubbles (#518) only once the design gives them a colour, so
+  // a design that has never touched them gets no new warning.
+  if (colors.countText || colors.countBackground) {
+    pairs.push(["Count text on the count background", effectiveColour(colors, "countText"), effectiveColour(colors, "countBackground")]);
+  }
   const styles = [settings.buttons.style, settings.buttons.sourceStyle];
   if (styles.includes("filled")) {
     pairs.push(["Button text on the button colour", effectiveColour(colors, "buttonText"), effectiveColour(colors, "buttonBackground"), true]);

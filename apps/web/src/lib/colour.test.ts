@@ -40,6 +40,24 @@ describe("colour helpers", () => {
     expect(effectiveColour({ ...colors, link: "#0B5394" }, "link")).toBe("#0b5394");
   });
 
+  it("follows Secondary text on the page tint for unset count colours (#518), as the server does", () => {
+    const colors = DEFAULT_DESIGN_SETTINGS.colors;
+    expect(effectiveColour(colors, "countText")).toBe("#7c5a68");
+    expect(effectiveColour(colors, "countBackground")).toBe("#fcf5f7");
+    expect(effectiveColour({ ...colors, muted: "#555555" }, "countText")).toBe("#555555");
+    expect(effectiveColour({ ...colors, countBackground: "#FFF4CC" }, "countBackground")).toBe("#fff4cc");
+  });
+
+  it("checks the count colours only once one is set", () => {
+    // Pale Secondary text that is still readable on white, but not on the tint.
+    expect(contrastWarnings(settings({ muted: "#777777" })).map((warning) => warning.label)).not.toContain(
+      "Count text on the count background",
+    );
+    expect(contrastWarnings(settings({ countText: "#eeeeee" })).map((warning) => warning.label)).toEqual([
+      "Count text on the count background",
+    ]);
+  });
+
   it("raises no warnings for the default design", () => {
     expect(contrastWarnings(DEFAULT_DESIGN_SETTINGS)).toEqual([]);
   });

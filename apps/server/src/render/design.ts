@@ -51,6 +51,10 @@ export const designSettingsSchema = z.object({
       buttonBackground: hexColor.nullable().default(null),
       buttonText: hexColor.nullable().default(null),
       link: hexColor.nullable().default(null),
+      // The count bubbles under the date range (#518): null follows
+      // Secondary text and the page tint, as every design did before.
+      countText: hexColor.nullable().default(null),
+      countBackground: hexColor.nullable().default(null),
     })
     .prefault({}),
   // Button shape and size (#293). `style` is for the design's own buttons;
@@ -237,6 +241,10 @@ interface Palette {
   link: string;
   /** Keeps a badge visible when a client drops its background. */
   badgeBorder: string;
+  /** The count bubbles under the date range ("23 episodes"). */
+  countText: string;
+  countBackground: string;
+  countBorder: string;
   accentTint: string;
   background: string;
   text: string;
@@ -260,8 +268,11 @@ function paletteFor(settings: DesignSettings): Palette {
   const badgeBorder = mix(accent, background, 0.6);
   const own = (colour: string | null) => colour?.toLowerCase();
   const labelText = own(settings.colors.labelText) ?? accent;
+  const page = mix(background, accent, 0.045);
+  const border = neutralDefault ? DEFAULT_BORDER : mix(muted, background, 0.8);
+  const countText = own(settings.colors.countText) ?? muted;
   return {
-    page: mix(background, accent, 0.045),
+    page,
     accent,
     badgeBorder,
     background,
@@ -269,13 +280,18 @@ function paletteFor(settings: DesignSettings): Palette {
     muted,
     accentTint,
     subtle: neutralDefault ? DEFAULT_SUBTLE : mix(muted, background, 0.3),
-    border: neutralDefault ? DEFAULT_BORDER : mix(muted, background, 0.8),
+    border,
     labelText,
     labelBackground: own(settings.colors.labelBackground) ?? accentTint,
     labelBorder: settings.colors.labelText ? mix(labelText, background, 0.6) : badgeBorder,
     buttonBackground: own(settings.colors.buttonBackground) ?? accent,
     buttonText: own(settings.colors.buttonText) ?? "#ffffff",
     link: own(settings.colors.link) ?? accent,
+    countText,
+    countBackground: own(settings.colors.countBackground) ?? page,
+    // Like the default border, which is Secondary text faded into the
+    // background, but from the bubbles' own text colour.
+    countBorder: settings.colors.countText ? mix(countText, background, 0.8) : border,
   };
 }
 
@@ -315,6 +331,9 @@ function darkPaletteFor(p: Palette): Palette {
     buttonBackground: p.buttonBackground,
     buttonText: p.buttonText,
     link: mix(p.link, "#ffffff", 0.35),
+    countText: mix(p.countText, "#ffffff", 0.45),
+    countBackground: mix(p.countBackground, background, 0.75),
+    countBorder: mix(mix(p.countText, "#ffffff", 0.45), background, 0.8),
   };
 }
 
@@ -432,6 +451,18 @@ function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edg
   }
   if (p.labelBorder !== p.badgeBorder) {
     rules.push([[`[style*="solid ${p.labelBorder}"]`], `border-color:${d.labelBorder} !important;`, false]);
+  }
+  // Count bubbles in colours of their own (#518) get dark versions too,
+  // scoped to the bubbles' class so a colour they share with something
+  // else only changes them. Later than the rules above, so these win.
+  if (p.countText !== p.muted) {
+    rules.push([[`.latestarr-count[style*="color:${p.countText}"]`], `color:${d.countText} !important;`, false]);
+  }
+  if (p.countBackground !== p.page) {
+    rules.push([[`.latestarr-count[style*="background:${p.countBackground}"]`], `background:${d.countBackground} !important;`, true]);
+  }
+  if (p.countBorder !== p.border) {
+    rules.push([[`.latestarr-count[style*="solid ${p.countBorder}"]`], `border-color:${d.countBorder} !important;`, false]);
   }
   // A top edge in colours of its own (#497) lightens like the accent does,
   // so it keeps its contrast on the dark card. The defaults stay as they
@@ -914,7 +945,7 @@ export function buildDesignMjml(settings: DesignSettings, options: { darkModeMar
     ? `
         <mj-text font-family="${font}" font-size="14px" color="${p.muted}" padding-top="0">{{#if periodFormatted}}{{periodFormatted}} · {{/if}}{{#if itemCount}}{{itemCount}} new{{else}}Nothing new{{/if}}</mj-text>
         {{#if kindCounts.length}}
-        <mj-text font-family="${font}" padding-top="2px" line-height="26px">{{#each kindCounts}}<span style="display:inline-block;font-size:12px;font-weight:600;color:${p.muted};background:${p.page};border:1px solid ${p.border};border-radius:999px;padding:2px 10px;margin:0 4px 4px 0;">{{this}}</span>{{/each}}</mj-text>
+        <mj-text font-family="${font}" padding-top="2px" line-height="26px">{{#each kindCounts}}<span class="latestarr-count" style="display:inline-block;font-size:12px;font-weight:600;color:${p.countText};background:${p.countBackground};border:1px solid ${p.countBorder};border-radius:999px;padding:2px 10px;margin:0 4px 4px 0;">{{this}}</span>{{/each}}</mj-text>
         {{/if}}`
     : "";
 
