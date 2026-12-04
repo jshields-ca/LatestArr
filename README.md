@@ -41,7 +41,7 @@
 | --- | --- | --- | --- |
 | [Tautulli](https://tautulli.com/) | Movies, TV, music | Tautulli API | ✅ Working |
 | Plex (direct) | Movies, TV, music | Plex API | 🧪 Needs testers |
-| [Jellyfin](https://jellyfin.org/) | Movies, TV, books, audiobooks | Jellyfin API | 🧪 Needs testers |
+| [Jellyfin](https://jellyfin.org/) | Movies, TV, books, audiobooks | Jellyfin API | ✅ Working for movies and TV (Jellyfin 12.4) · 🧪 books and audiobooks need testers |
 | [Emby](https://emby.media/) | Movies, TV, books, audiobooks | Emby API | 🧪 Needs testers |
 | [BookLore](https://github.com/booklore-app/booklore) | Books | OPDS | 🧪 Needs testers |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | Books, audiobooks | OPDS | ✅ Working |
