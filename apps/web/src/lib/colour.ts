@@ -98,3 +98,25 @@ export function contrastWarnings(settings: DesignSettings): ContrastWarning[] {
     .map(([label, fg, bg, buttons = false]) => ({ label, ratio: contrastRatio(fg, bg), buttons }))
     .filter((pair) => pair.ratio < MIN_CONTRAST);
 }
+
+// The top edge's default colours (#497), mirroring topEdgeFor in the
+// server's render/design.ts: the accent, then airmail blue, or rose when
+// the first dash is a blue that airmail blue wouldn't stand apart from.
+export const AIRMAIL_BLUE = "#2f5fb8";
+export const AIRMAIL_ROSE = "#c31d4c";
+
+export function isBlue(hex: string): boolean {
+  const [r, g, b] = channels(hex).map((value) => value / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min < 0.15 || max !== b) return false;
+  const hue = 60 * (4 + (r - g) / (max - min));
+  return hue >= 190 && hue <= 250;
+}
+
+/** The colours the top edge is drawn in: the design's own, or the defaults. */
+export function topEdgeColours(settings: Pick<DesignSettings, "colors" | "topEdgeColors">): { first: string; second: string } {
+  const first = settings.topEdgeColors.first?.toLowerCase() ?? settings.colors.accent.toLowerCase();
+  const second = settings.topEdgeColors.second?.toLowerCase() ?? (isBlue(first) ? AIRMAIL_ROSE : AIRMAIL_BLUE);
+  return { first, second };
+}
