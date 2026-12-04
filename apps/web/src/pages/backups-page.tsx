@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   CalendarClock,
-  Check,
   CheckCircle2,
-  Copy,
   DatabaseBackup,
   Download,
   FolderOpen,
@@ -16,7 +14,7 @@ import {
 
 import { ConfirmDeleteButton } from "@/components/list-row";
 import { ScheduleField, type ScheduleMode } from "@/components/schedule-field";
-import { copyText } from "@/lib/clipboard";
+import { CommandBox } from "@/components/command-box";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/dates";
 import { Badge } from "@/components/ui/badge";
@@ -368,28 +366,6 @@ function SettingsCard({ overview, onSaved }: { overview: BackupOverview; onSaved
   );
 }
 
-// A shell command with a copy button.
-function Command({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await copyText(command);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast({ variant: "destructive", title: "Couldn't copy", description: "Select the command and copy it instead." });
-    }
-  }
-  return (
-    <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 py-1 pl-3 pr-1">
-      <code className="min-w-0 flex-1 break-all py-1 font-mono text-xs">{command}</code>
-      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" onClick={() => void copy()} aria-label={`Copy: ${command}`} title="Copy">
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </div>
-  );
-}
-
 // The container's name, for the restore commands (#485). LatestArr can't
 // see it from inside the container, so it's typed here and remembered in
 // this browser. Only Docker's own name characters are used, so a pasted
@@ -469,7 +445,7 @@ function RestoreCard({ newest }: { newest: BackupFile | undefined }) {
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <p className="text-sm font-medium">{step.title}</p>
-                <Command command={step.command} />
+                <CommandBox command={step.command} />
               </div>
             </li>
           ))}

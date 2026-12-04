@@ -161,6 +161,8 @@ const ROLE_NEEDED: Record<string, Role> = {
   "PATCH /api/users/:id": "admin",
   "DELETE /api/users/:id": "admin",
   "GET /api/logs": "admin",
+  // Whether this install is out of date (#495): admins only.
+  "GET /api/update": "admin",
   "GET /api/settings/system-mail": "admin",
   "PUT /api/settings/system-mail": "admin",
   "GET /api/backups": "admin",

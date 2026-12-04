@@ -38,6 +38,7 @@ Everything else is optional. These are the settings most installs touch:
 | `BACKUP_PATH` | `/app/data/backups` | Backups should go to another disk or a NAS. See [Backups](#backups). |
 | `LATESTARR_VERSION` | `latest` | You want to pin a version, e.g. `v0.12.0`. |
 | `LOG_LEVEL` | `info` | You want more (`debug`) or less (`warn`) detail. See [Logs](#logs). |
+| `LATESTARR_UPDATE_CHECK` | on | You don't want LatestArr to ask GitHub once a day whether a newer release is out: set it to `false`. See [What LatestArr connects to](#what-latestarr-connects-to). |
 | `OIDC_*` | blank | You want SSO. See [Setting up OIDC/SSO](#setting-up-oidcsso). |
 
 [`.env.example`](../.env.example) documents every variable.
@@ -218,6 +219,16 @@ What LatestArr does:
 - **No leaks in errors or logs:** server errors are logged in full but never sent to the browser, and passwords, API keys and tokens are never logged.
 - **Limits on sources:** requests time out after 30 seconds and images are capped at 20 MB, so a broken or hostile source can't hang a send.
 
+### What LatestArr connects to
+
+LatestArr only connects out to what you set up, plus one check of its own:
+
+- **Your sources** (Plex, Jellyfin, Tautulli and the rest), to read what's new, and the poster and cover images they point to.
+- **Your email servers**, to send newsletters, tests and alerts.
+- **Your webhooks**, for failure alerts, if you set any.
+- **Your SSO provider**, if you set one up.
+- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Set `LATESTARR_UPDATE_CHECK=false` to turn it off; then no request is made.
+
 **Internal addresses are allowed on purpose.** Sources, email servers and webhooks are usually on your own network, so admins can point LatestArr at internal addresses, and **Test connection** shows whether they answer. Give admin accounts only to people you trust with your network.
 
 ## Setting up OIDC/SSO
@@ -378,4 +389,4 @@ docker compose pull
 docker compose up -d
 ```
 
-In Portainer, use **Pull and redeploy**. On start, LatestArr [backs up](#backups) the database, then migrates it, with nothing to run by hand. If you're skipping several versions, read their [release notes](https://github.com/jshields-ca/LatestArr/releases) first. To stay on one version, set `LATESTARR_VERSION`, e.g. `v0.12.0`.
+Admins see when a newer release is out at the foot of the sidebar; click it for the release's notes and these steps. In Portainer, use **Pull and redeploy**. On start, LatestArr [backs up](#backups) the database, then migrates it, with nothing to run by hand. If you're skipping several versions, read their [release notes](https://github.com/jshields-ca/LatestArr/releases) first. To stay on one version, set `LATESTARR_VERSION`, e.g. `v0.12.0`.

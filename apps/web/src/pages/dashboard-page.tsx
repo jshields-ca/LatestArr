@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 
 import { useHasRole } from "@/components/auth-provider";
 import { SendRunHistoryList } from "@/components/send-run-history";
+import { SecurityUpdateBanner } from "@/components/update-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LoadingPlaceholder, Skeleton } from "@/components/ui/skeleton";
@@ -451,6 +452,8 @@ export function DashboardPage() {
             : "Finish setting up LatestArr to send your first newsletter."
         }
       />
+
+      <SecurityUpdateBanner />
 
       {isAdmin ? checklistSection : null}
 
