@@ -243,6 +243,53 @@ describe("buildDesignMjml", () => {
     });
   });
 
+  // #518: the count bubbles under the date range can have their own
+  // colours, and carry a class for custom CSS; left alone, nothing changes.
+  describe("count colours", () => {
+    const bubble = (html: string) => html.match(/<span class="latestarr-count" style="[^"]*">/g) ?? [];
+
+    it("follows Secondary text on the page tint, with no dark-mode rules of their own", async () => {
+      const html = await render(DEFAULT_DESIGN_SETTINGS);
+      expect(DEFAULT_DESIGN_SETTINGS.colors).toMatchObject({ countText: null, countBackground: null });
+      expect(bubble(html).length).toBeGreaterThan(0);
+      for (const tag of bubble(html)) expect(tag).toContain("color:#7c5a68;background:#fcf5f7;border:1px solid #e9dbe0;");
+      expect(html).not.toContain(".latestarr-count[");
+    });
+
+    it("draws the bubbles in their own colours, with dark-mode versions scoped to them", async () => {
+      const html = await render(design({ colors: { countText: "#0B5394", countBackground: "#FFF4CC" } }));
+      for (const tag of bubble(html)) expect(tag).toContain("color:#0b5394;background:#fff4cc;border:1px solid #ceddea;");
+      expect(html).toMatch(/\.latestarr-count\[style\*="color:#0b5394"\] \{ color:#[0-9a-f]{6} !important; \}/);
+      expect(html).toMatch(/\[data-ogsb\] \.latestarr-count\[style\*="background:#fff4cc"\] \{ background:#[0-9a-f]{6} !important; \}/);
+      expect(html).toMatch(/\.latestarr-count\[style\*="solid #ceddea"\] \{ border-color:#[0-9a-f]{6} !important; \}/);
+    });
+
+    it("keeps the default text and border when only the background is set", async () => {
+      const html = await render(design({ colors: { countBackground: "#fff4cc" } }));
+      for (const tag of bubble(html)) expect(tag).toContain("color:#7c5a68;background:#fff4cc;border:1px solid #e9dbe0;");
+      expect(html).not.toContain('.latestarr-count[style*="color:');
+      expect(html).not.toContain('.latestarr-count[style*="solid');
+    });
+
+    it("leaves an already dark design's bubbles alone in dark mode", async () => {
+      const html = await render(design({ colors: { background: "#101820", text: "#f0f0f0", countText: "#f2a900" } }));
+      for (const tag of bubble(html)) expect(tag).toContain("color:#f2a900;");
+      expect(html).not.toContain(".latestarr-count[");
+    });
+
+    it("can be restyled with custom CSS through their class", async () => {
+      const html = await render(design({ customCss: ".latestarr-count { color: #123456 !important; }" }));
+      expect(html).toMatch(/<span class="latestarr-count" style="[^"]*color: ?#123456/);
+    });
+
+    it("only takes 6-digit hex colours, as they reach the email's style", () => {
+      for (const bad of ["red", "#fff", "#0b6e4f;background:url(x)", '#0b6e4f" onload="x', "0b6e4f"]) {
+        expect(designSettingsSchema.safeParse({ colors: { countText: bad } }).success, bad).toBe(false);
+        expect(designSettingsSchema.safeParse({ colors: { countBackground: bad } }).success, bad).toBe(false);
+      }
+    });
+  });
+
   it("groups a series' new episodes into one row by default, and lists them separately when that's off", async () => {
     const episodes = [1, 2, 3].map((n) =>
       item({ id: `e${n}`, title: "Night Shift", kind: "tv_episode", subtitle: `S02E0${n} - Part ${n}` }),

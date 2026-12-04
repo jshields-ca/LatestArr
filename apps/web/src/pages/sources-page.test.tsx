@@ -383,7 +383,9 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       selectOption(within(dialog).getByLabelText("Source type"), "Jellyfin");
       const hint = within(dialog).getByText("Create one in Jellyfin's Dashboard, under API Keys.");
       expect(within(dialog).getByLabelText("Jellyfin API key")).toHaveAttribute("aria-describedby", hint.id);
-      expect(within(dialog).getByText(/Jellyfin support still needs testers/)).toBeInTheDocument();
+      // Movies and TV are confirmed (#517); only books and audiobooks still ask for reports.
+      expect(within(dialog).getByText(/Jellyfin's books and audiobooks still need testers/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/Jellyfin support still needs testers/)).not.toBeInTheDocument();
       expect(within(dialog).getByRole("link", { name: /Setup guide for Jellyfin/ })).toHaveAttribute(
         "href",
         "https://www.latestarr.app/docs/sources/jellyfin",

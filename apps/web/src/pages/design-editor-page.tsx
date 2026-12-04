@@ -351,25 +351,32 @@ function ColourField({ id, label, value, note, onChange }: { id: string; label: 
   );
 }
 
-const TEXT_COLOURS: { key: AdvancedColour; label: string }[] = [
+// `fallback` says what an unset colour follows; most follow the accent.
+type AccentColour = { key: AdvancedColour; label: string; fallback?: string };
+
+const TEXT_COLOURS: AccentColour[] = [
   { key: "labelText", label: "Label text" },
   { key: "labelBackground", label: "Label background" },
   { key: "link", label: "Links" },
+  // The count bubbles under the date range (#518).
+  { key: "countText", label: "Count text", fallback: "Follows Secondary text" },
+  { key: "countBackground", label: "Count background", fallback: "Follows the page tint" },
 ];
-const BUTTON_COLOURS: { key: AdvancedColour; label: string }[] = [
+const BUTTON_COLOURS: AccentColour[] = [
   { key: "buttonBackground", label: "Button colour" },
   { key: "buttonText", label: "Button text" },
 ];
 
-// Colours that otherwise follow the accent (#293). Each shows what it is
-// now, and "Use accent" puts it back to following the accent.
+// Colours that otherwise follow the accent (#293), or for the counts,
+// Secondary text (#518). Each shows what it is now, and Reset puts it back
+// to following its default.
 function AccentColours({
   colours,
   colors,
   unused = {},
   onChange,
 }: {
-  colours: { key: AdvancedColour; label: string }[];
+  colours: AccentColour[];
   colors: DesignSettings["colors"];
   // Why a colour has no effect in this design, shown in place of its value.
   unused?: Partial<Record<AdvancedColour, string>>;
@@ -377,7 +384,7 @@ function AccentColours({
 }) {
   return (
     <ul className="flex flex-col gap-2">
-      {colours.map(({ key, label }) => {
+      {colours.map(({ key, label, fallback }) => {
         const own = colors[key];
         return (
           <li key={key} className="flex items-center gap-1">
@@ -385,7 +392,7 @@ function AccentColours({
               id={`design-color-${key}`}
               label={label}
               value={effectiveColour(colors, key)}
-              note={unused[key] ?? (own ? undefined : key === "buttonText" ? "White" : "Follows the accent")}
+              note={unused[key] ?? (own ? undefined : (fallback ?? (key === "buttonText" ? "White" : "Follows the accent")))}
               onChange={(value) => onChange(key, value)}
             />
             {own ? (
@@ -395,7 +402,7 @@ function AccentColours({
                 size="icon"
                 className="ml-auto size-7"
                 onClick={() => onChange(key, null)}
-                aria-label={`${label}: use the ${key === "buttonText" ? "default" : "accent"}`}
+                aria-label={`${label}: use the ${key === "buttonText" || fallback ? "default" : "accent"}`}
                 title="Reset"
               >
                 <X />
@@ -1220,7 +1227,8 @@ export function DesignEditorPage() {
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/more:rotate-90" aria-hidden="true" />
                 </summary>
                 <p className="mb-3 mt-2 text-xs text-muted-foreground">
-                  Type labels (Movie, Ebook, ...) and links in the intro and footer note use the accent unless you choose otherwise.
+                  Type labels (Movie, Ebook, ...) and links in the intro and footer note use the accent unless you choose
+                  otherwise. The counts under the date range (23 episodes, 9 movies) use Secondary text.
                 </p>
                 <AccentColours colours={TEXT_COLOURS} colors={settings.colors} onChange={setAccentColour} />
               </details>

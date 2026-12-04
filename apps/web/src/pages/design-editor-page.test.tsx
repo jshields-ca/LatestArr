@@ -419,6 +419,25 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   }, 30000);
 
+  // #518: the count bubbles follow Secondary text and the page tint until set.
+  it("sets and resets the count colours, and checks their contrast", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByTitle("Design preview");
+    expect(screen.getByText("Follows Secondary text")).toBeInTheDocument();
+    expect(screen.getByText("Follows the page tint")).toBeInTheDocument();
+
+    fireEvent.input(screen.getByLabelText("Count text"), { target: { value: "#eeeeee" } });
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.colors.countText).toBe("#eeeeee"));
+    expect(screen.getByRole("status")).toHaveTextContent("Count text on the count background");
+    expect(screen.getByText(/More colours \(1 set\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Count text: use the default" }));
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.colors.countText).toBeNull());
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText("Follows Secondary text")).toBeInTheDocument();
+  }, 30000);
+
   // #290: each note has its own alignment, and says what formatting works.
   // #401: without deleting and adding them again.
   it("moves a button up and down, keeping focus on it", async () => {

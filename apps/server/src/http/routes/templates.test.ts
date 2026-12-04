@@ -192,6 +192,10 @@ describe("designs", () => {
       authed({ method: "POST", url: "/api/templates", payload: { name: "Bad", settings: { topEdgeColors: { first: "#fff;x" } } } }),
     );
     expect(badEdge.statusCode).toBe(400);
+    const badCount = await app.inject(
+      authed({ method: "POST", url: "/api/templates", payload: { name: "Bad", settings: { colors: { countText: "#fff;x" } } } }),
+    );
+    expect(badCount.statusCode).toBe(400);
   });
 
   it("changes a design's mode only when asked to", async () => {

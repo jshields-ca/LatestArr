@@ -116,6 +116,9 @@ export interface DesignSettings {
     buttonBackground: string | null;
     buttonText: string | null;
     link: string | null;
+    /** The count bubbles (#518): null follows Secondary text and the page tint. */
+    countText: string | null;
+    countBackground: string | null;
   };
   buttons: DesignButtons;
   logo: DesignLogo;
@@ -154,6 +157,8 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
     buttonBackground: null,
     buttonText: null,
     link: null,
+    countText: null,
+    countBackground: null,
   },
   buttons: { shape: "rounded", style: "filled", sourceStyle: "outline", size: "regular" },
   logo: {

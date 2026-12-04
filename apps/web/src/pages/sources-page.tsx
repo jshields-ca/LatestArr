@@ -86,8 +86,9 @@ interface SourceKindConfig {
   opdsHint?: boolean;
   /** Where to find the credential, shown under its field. */
   fieldHint?: string;
-  /** Not confirmed on a real server yet: the add dialog asks for reports. */
-  needsTesters?: boolean;
+  /** Not confirmed on a real server yet: the add dialog asks for reports.
+   *  A string names the part still unconfirmed, when the rest is. */
+  needsTesters?: true | string;
   /** Example values for the Name, Base URL, and Public URL fields. */
   examples: { name: string; baseUrl: string; publicUrl: string };
 }
@@ -117,7 +118,8 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
     description: "Connect to a Jellyfin server for movies, TV, books, and audiobooks.",
     fields: [{ key: "apiKey", label: "Jellyfin API key", type: "password" }],
     fieldHint: "Create one in Jellyfin's Dashboard, under API Keys.",
-    needsTesters: true,
+    // Movies and TV confirmed on Jellyfin 12.4 (Discussion #517).
+    needsTesters: "books and audiobooks",
   },
   emby: {
     label: "Emby",
@@ -217,12 +219,14 @@ function OpdsHint({ id, label }: { id: string; label: string }) {
   );
 }
 
-function TestersNote({ label }: { label: string }) {
+function TestersNote({ label, part }: { label: string; part?: string }) {
   const link = "font-medium text-primary underline";
   return (
     <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-      {label} support still needs testers: it hasn&apos;t been confirmed on a real server yet. If something
-      doesn&apos;t work,{" "}
+      {part
+        ? `${label}'s ${part} still need testers: they haven't been confirmed on a real server yet.`
+        : `${label} support still needs testers: it hasn't been confirmed on a real server yet.`}{" "}
+      If something doesn&apos;t work,{" "}
       <a href={BUG_REPORT_URL} target="_blank" rel="noreferrer" className={link}>
         open an issue
       </a>{" "}
@@ -435,7 +439,9 @@ function AddSourceDialog({
               {config.fieldHint}
             </p>
           ) : null}
-          {config.needsTesters ? <TestersNote label={config.label} /> : null}
+          {config.needsTesters ? (
+            <TestersNote label={config.label} part={config.needsTesters === true ? undefined : config.needsTesters} />
+          ) : null}
 
           {error ? (
             <p role="alert" className="text-sm text-destructive">
