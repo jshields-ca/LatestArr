@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -16,8 +18,39 @@ export function assetsInlineLimit(filePath: string): boolean | undefined {
   return /\.(woff2?|ttf|otf|eot)$/i.test(filePath) ? false : undefined;
 }
 
+/**
+ * Adds a content hash to the icon and manifest links in index.html
+ * (`/favicon.svg?v=1a2b3c4d`). Browsers keep a favicon for a long time,
+ * keyed by its URL, so without this a new icon at the same URL never shows
+ * for people who had the old one (the 0.12 rose tile outlived 0.13.0). The
+ * hash changes only when the file does. Files in public/ are served as is,
+ * so they can't be fingerprinted by Vite itself.
+ */
+export function versionIconLinks(html: string, publicDir: string): string {
+  return html.replace(
+    /(<link\b[^>]*\brel="(?:icon|apple-touch-icon|manifest)"[^>]*\bhref=")\/([^"?#]+)(")/g,
+    (match, before: string, file: string, after: string) => {
+      const filePath = path.join(publicDir, file);
+      if (!existsSync(filePath)) return match;
+      const hash = createHash("sha256").update(readFileSync(filePath)).digest("hex").slice(0, 8);
+      return `${before}/${file}?v=${hash}${after}`;
+    },
+  );
+}
+
+function iconVersions(): Plugin {
+  let publicDir = path.resolve(dirname, "public");
+  return {
+    name: "latestarr-icon-versions",
+    configResolved(config) {
+      if (config.publicDir) publicDir = config.publicDir;
+    },
+    transformIndexHtml: (html) => versionIconLinks(html, publicDir),
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), iconVersions()],
   build: { assetsInlineLimit },
   resolve: {
     alias: {
