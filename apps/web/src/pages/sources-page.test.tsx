@@ -365,8 +365,18 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
 
       await user.click(screen.getByRole("button", { name: "Add source" }));
       const dialog = await screen.findByRole("dialog");
-      // Audiobookshelf, first alphabetically, needs testers: problems go to
-      // a bug report, and "it works" to Discussions.
+      // Audiobookshelf, first alphabetically, is confirmed working, so it
+      // asks for no reports.
+      expect(within(dialog).queryByText(/still needs? testers/)).not.toBeInTheDocument();
+      expect(within(dialog).getByRole("link", { name: /Setup guide for Audiobookshelf/ })).toHaveAttribute(
+        "href",
+        "https://www.latestarr.app/docs/sources/audiobookshelf",
+      );
+
+      // Emby needs testers: problems go to a bug report, and "it works" to
+      // Discussions.
+      selectOption(within(dialog).getByLabelText("Source type"), "Emby");
+      expect(within(dialog).getByText(/Emby support still needs testers/)).toBeInTheDocument();
       expect(within(dialog).getByRole("link", { name: "open an issue" })).toHaveAttribute(
         "href",
         "https://github.com/jshields-ca/LatestArr/issues/new?template=bug_report.yml",
@@ -374,10 +384,6 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       expect(within(dialog).getByRole("link", { name: "say so in Discussions" })).toHaveAttribute(
         "href",
         "https://github.com/jshields-ca/LatestArr/discussions/categories/general",
-      );
-      expect(within(dialog).getByRole("link", { name: /Setup guide for Audiobookshelf/ })).toHaveAttribute(
-        "href",
-        "https://www.latestarr.app/docs/sources/audiobookshelf",
       );
 
       selectOption(within(dialog).getByLabelText("Source type"), "Jellyfin");
@@ -394,6 +400,12 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       expect(within(dialog).getByLabelText("Base URL")).toHaveAttribute("placeholder", "http://localhost:8096");
       expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "Home Jellyfin");
       expect(within(dialog).getByRole("link", { name: "open an issue" })).toBeInTheDocument();
+
+      // Plex (#520) and Grimmory (Discussion #262) are confirmed working too.
+      for (const kind of ["Plex", "Grimmory"]) {
+        selectOption(within(dialog).getByLabelText("Source type"), kind);
+        expect(within(dialog).queryByText(/still needs? testers/)).not.toBeInTheDocument();
+      }
     },
     240000,
   );

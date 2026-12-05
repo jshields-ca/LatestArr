@@ -40,13 +40,13 @@
 | Source | Content | Connects via | Status |
 | --- | --- | --- | --- |
 | [Tautulli](https://tautulli.com/) | Movies, TV, music | Tautulli API | ✅ Working |
-| Plex (direct) | Movies, TV, music | Plex API | 🧪 Needs testers |
-| [Jellyfin](https://jellyfin.org/) | Movies, TV, books, audiobooks | Jellyfin API | ✅ Working for movies and TV (Jellyfin 12.4) · 🧪 books and audiobooks need testers |
+| Plex (direct) | Movies, TV, music | Plex API | ✅ Working |
+| [Jellyfin](https://jellyfin.org/) | Movies, TV, books, audiobooks | Jellyfin API | ✅ Working for movies and TV · 🧪 books and audiobooks need testers |
 | [Emby](https://emby.media/) | Movies, TV, books, audiobooks | Emby API | 🧪 Needs testers |
 | [BookLore](https://github.com/booklore-app/booklore) | Books | OPDS | 🧪 Needs testers |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | Books, audiobooks | OPDS | ✅ Working |
-| [Grimmory](https://github.com/grimmory-tools/grimmory) | Books | OPDS | 🧪 Needs testers |
-| [Audiobookshelf](https://www.audiobookshelf.org/) | Audiobooks, podcasts | Audiobookshelf API | 🧪 Needs testers |
+| [Grimmory](https://github.com/grimmory-tools/grimmory) | Books | OPDS | ✅ Working |
+| [Audiobookshelf](https://www.audiobookshelf.org/) | Audiobooks, podcasts | Audiobookshelf API | ✅ Working |
 | [RomM](https://github.com/rommapp/romm) | Games | RomM API | ✅ Working |
 | Kavita, Komga, Calibre-Web, Immich, ... | Various | | Under consideration: [request one](https://github.com/jshields-ca/LatestArr/issues/new?template=adapter_request.yml) |
 
