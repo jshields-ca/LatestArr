@@ -1,5 +1,69 @@
 # @latestarr/server
 
+## 0.13.2
+
+### Patch Changes
+
+- [#519](https://github.com/jshields-ca/LatestArr/pull/519) [`eb0bc3c`](https://github.com/jshields-ca/LatestArr/commit/eb0bc3c105656596cf43538b8e906b7b201567e9) - **New:** Designs can choose the colours of the count bubbles under the date range (**23 episodes**, **9 movies**). **Count text** and **Count background** are under **Colours and font → More colours**. Until you set them, they follow **Secondary text** and the page tint, so existing designs look exactly as they did. Each bubble also has a `latestarr-count` class you can target from **Custom CSS**. ([#518](https://github.com/jshields-ca/LatestArr/issues/518))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New `colors.countText` and `colors.countBackground` design settings, each a 6-digit hex colour or `null` for the default. They use the same strict hex check as the rest of the palette, as they reach the email's `style` attribute; anything else is rejected with 400.
+  - When Count text is set, the bubble's outline is drawn from it the way the default outline is drawn from Secondary text. The design editor checks the pair's contrast once either colour is set.
+  - In dark mode, chosen colours get dark versions like Secondary text and the label background do. These rules are scoped to `.latestarr-count`, so a colour the bubbles share with other text only changes the bubbles.
+  - Custom CSS needs `!important` to override the bubbles' inline colours, for example `.latestarr-count { color: #0b5394 !important; }`. Colours set this way aren't adjusted for dark mode.
+  - Applies to designs built from options. Designs switched to code keep the markup they have.
+
+  </details>
+
+- [#513](https://github.com/jshields-ca/LatestArr/pull/513) [`2b754e0`](https://github.com/jshields-ca/LatestArr/commit/2b754e012df96a465d65d66a799d29d290caca83) - **Security:** Cleared GitHub's critical advisory for `cross-spawn` ([GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)), a command injection when spawning batch files on Windows. It didn't affect running LatestArr: `cross-spawn` only comes in through ESLint, a development tool, and isn't in the Docker image, which runs on Linux. No action is needed beyond updating as usual.
+
+  <details>
+  <summary>Technical details</summary>
+
+  - `pnpm.overrides` pins `cross-spawn@7` to `^7.1.2` (was 7.0.6 through `eslint`), as for `glob` and `minimatch`. `pnpm audit` reports no known vulnerabilities.
+  - `pnpm why --prod cross-spawn` finds nothing: it's a dev dependency only. The override can go once ESLint requires 7.1 or later itself.
+
+  </details>
+
+- [#513](https://github.com/jshields-ca/LatestArr/pull/513) [`2b754e0`](https://github.com/jshields-ca/LatestArr/commit/2b754e012df96a465d65d66a799d29d290caca83) - **New:** Designs can choose the colours of the card's **Top edge**: one for a solid line, two for the airmail stripe's dashes. Each starts out following the accent (and airmail blue, or rose when the first dash is blue), and **Use default** puts it back. Switching between Solid and Airmail keeps the colours you chose. Existing designs look exactly as they did. The style options are now named **Solid line** and **Airmail stripe**.
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New `topEdgeColors: { first, second }` design setting, each a 6-digit hex colour or `null` for the default. Values are validated with the same strict hex check as the palette, as they reach the email's `style` and `bgcolor` attributes; anything else is rejected with 400.
+  - In dark mode, chosen colours lighten the way the accent does (35% towards white), so the edge keeps its contrast on the dark card. The default colours are unchanged in dark mode, as before.
+  - Applies to designs built from options. Designs switched to code keep the markup they have.
+
+  </details>
+
+- [#516](https://github.com/jshields-ca/LatestArr/pull/516) [`87a536e`](https://github.com/jshields-ca/LatestArr/commit/87a536ea025a3a56ba29fea1030912b4306ccfb2) - **New:** Admins see when a newer LatestArr release is out. **Update available** appears at the foot of the sidebar; click it, or the version number, for the release date, links to what's new and the upgrade notes, and the command to update. A release that fixes a security problem shows **Security update** instead, with a banner on the dashboard. **Hide until the next release** puts it away. Only admins see any of this.
+
+  Once a day LatestArr asks GitHub for its latest release. The request carries nothing about your install, and GitHub sees only the server's IP address, as it does when Docker pulls the image. Set `LATESTARR_UPDATE_CHECK=false` to turn it off, and then no request is made.
+
+  <details>
+  <summary>Technical details</summary>
+
+  - `UpdateChecker` (`apps/server/src/update-check.ts`) fetches `https://api.github.com/repos/jshields-ca/LatestArr/releases/latest` at startup and every 24 hours, with a generic `User-Agent`, a 10-second timeout, redirects refused and a 1 MB cap. The answer is validated with zod; only the version (strict `X.Y.Z`), the date and a release URL built from the version are kept. Drafts and pre-releases are skipped. A failed check is logged at debug level and keeps the last good answer.
+  - `GET /api/update` (admins only, added to `security.test.ts`) returns the cached status. `/api/version` is unchanged. The browser never contacts GitHub, and no fetched text is rendered: the site links (`/docs/changelog#0132`, `/docs/installation/upgrading#upgrading-to-0132`, `/docs/security#0132`) are built from the version number.
+  - A security release carries `<!-- latestarr:security -->` in its highlights file; `scripts/build-release-notes.mjs` keeps it in the release body (see "Security releases" in CONTRIBUTING.md).
+  - Dismissing is per user, in the browser (`latestarr:update-dismissed:<user id>`).
+  - `LATESTARR_UPDATE_CHECK` is passed through `docker-compose.yml` and documented in `.env.example` and `docs/self-hosting.md`, with a new "What LatestArr connects to" section.
+
+  </details>
+
+- Updated dependencies []:
+  - @latestarr/adapter-audiobookshelf@0.13.2
+  - @latestarr/adapter-booklore-family@0.13.2
+  - @latestarr/adapter-core@0.13.2
+  - @latestarr/adapter-jellyfin@0.13.2
+  - @latestarr/adapter-plex@0.13.2
+  - @latestarr/adapter-romm@0.13.2
+  - @latestarr/adapter-tautulli@0.13.2
+  - @latestarr/crypto@0.13.2
+  - @latestarr/db@0.13.2
+
 ## 0.13.1
 
 ### Patch Changes
