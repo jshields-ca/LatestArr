@@ -117,7 +117,7 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
     description: "Connect to a Jellyfin server for movies, TV, books, and audiobooks.",
     fields: [{ key: "apiKey", label: "Jellyfin API key", type: "password" }],
     fieldHint: "Create one in Jellyfin's Dashboard, under API Keys.",
-    // Movies and TV confirmed on Jellyfin 12.4 (Discussion #517).
+    // Movies and TV confirmed by a user (Discussion #517).
     needsTesters: "books and audiobooks",
   },
   emby: {
@@ -151,7 +151,6 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
   },
   grimmory: {
     label: "Grimmory",
-    needsTesters: true,
     examples: { name: "Books", baseUrl: "http://grimmory.local", publicUrl: "https://books.example.com" },
     description: "Connect to a Grimmory OPDS catalog.",
     fields: [
@@ -162,7 +161,6 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
   },
   audiobookshelf: {
     label: "Audiobookshelf",
-    needsTesters: true,
     examples: { name: "Audiobooks", baseUrl: "http://localhost:13378", publicUrl: "https://audiobooks.example.com" },
     description: "Connect to an Audiobookshelf server.",
     fields: [{ key: "token", label: "Audiobookshelf API token", type: "password" }],
