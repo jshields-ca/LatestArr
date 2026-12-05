@@ -394,6 +394,10 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       expect(within(dialog).getByLabelText("Base URL")).toHaveAttribute("placeholder", "http://localhost:8096");
       expect(within(dialog).getByLabelText("Name")).toHaveAttribute("placeholder", "Home Jellyfin");
       expect(within(dialog).getByRole("link", { name: "open an issue" })).toBeInTheDocument();
+
+      // Plex is confirmed working (#520), so it asks for no reports.
+      selectOption(within(dialog).getByLabelText("Source type"), "Plex");
+      expect(within(dialog).queryByText(/still needs? testers/)).not.toBeInTheDocument();
     },
     240000,
   );

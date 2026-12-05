@@ -107,7 +107,6 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
   },
   plex: {
     label: "Plex",
-    needsTesters: true,
     examples: { name: "Home Plex", baseUrl: "http://localhost:32400", publicUrl: "https://plex.example.com" },
     description: "Connect directly to a Plex Media Server.",
     fields: [{ key: "token", label: "Plex token", type: "password" }],
