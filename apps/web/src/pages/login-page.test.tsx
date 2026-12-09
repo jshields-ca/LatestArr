@@ -29,7 +29,7 @@ function mockRoute(url: string, response: { status: number; ok: boolean; json: (
   });
 }
 
-function renderLoginPage(providers: { local: boolean; oidc: boolean; needsSetup: boolean }) {
+function renderLoginPage(providers: { local: boolean; oidc: boolean; needsSetup: boolean }, from?: string) {
   fetchMock.mockImplementation((input: string) => {
     if (input === "/api/auth/me") return Promise.resolve(jsonResponse(401, { error: "Not authenticated" }));
     if (input === "/api/auth/providers") return Promise.resolve(jsonResponse(200, providers));
@@ -37,11 +37,13 @@ function renderLoginPage(providers: { local: boolean; oidc: boolean; needsSetup:
   });
 
   return render(
-    <MemoryRouter initialEntries={["/login"]}>
+    <MemoryRouter initialEntries={[{ pathname: "/login", state: from ? { from: { pathname: from } } : null }]}>
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<div>Dashboard</div>} />
+          <Route path="/users" element={<div>Users page</div>} />
+          <Route path="/designs/:id" element={<div>Design page</div>} />
         </Routes>
       </AuthProvider>
     </MemoryRouter>,
@@ -88,6 +90,39 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(screen.getByText("Dashboard")).toBeInTheDocument());
+  });
+
+  // Found testing 0.13.2: signing out keeps the page you were on, so an
+  // editor signing in after an admin signed out of Users landed on "No access".
+  describe("returning to the page that asked for sign-in", () => {
+    async function signInAs(role: string, from: string) {
+      const user = userEvent.setup();
+      renderLoginPage({ local: true, oidc: false, needsSetup: false }, from);
+      await screen.findByLabelText("Email");
+      await user.type(screen.getByLabelText("Email"), "someone@example.com");
+      await user.type(screen.getByLabelText("Password"), "correct-password");
+      mockRoute(
+        "/api/auth/login",
+        jsonResponse(200, { user: { id: "2", email: "someone@example.com", displayName: "Someone", role, isActive: true } }),
+      );
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+    }
+
+    it("goes back to it when the role can open it", async () => {
+      await signInAs("admin", "/users");
+      expect(await screen.findByText("Users page")).toBeInTheDocument();
+    });
+
+    it("goes to the dashboard instead when the role can't", async () => {
+      await signInAs("editor", "/users");
+      expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+      expect(screen.queryByText("Users page")).not.toBeInTheDocument();
+    });
+
+    it("keeps pages under one everyone can open", async () => {
+      await signInAs("viewer", "/designs/abc");
+      expect(await screen.findByText("Design page")).toBeInTheDocument();
+    });
   });
 
   it("shows the SSO option only when OIDC is configured", async () => {

@@ -5,7 +5,7 @@
 
 **New:** Admins see when a newer LatestArr release is out. **Update available** appears at the foot of the sidebar; click it, or the version number, for the release date, links to what's new and the upgrade notes, and the command to update. A release that fixes a security problem shows **Security update** instead, with a banner on the dashboard. **Hide until the next release** puts it away. Only admins see any of this.
 
-Once a day LatestArr asks GitHub for its latest release. The request carries nothing about your install, and GitHub sees only the server's IP address, as it does when Docker pulls the image. Set `LATESTARR_UPDATE_CHECK=false` to turn it off, and then no request is made.
+Once a day LatestArr asks GitHub for its latest release. The request carries nothing about your install, and GitHub sees only the server's IP address, as it does when Docker pulls the image. Set `LATESTARR_UPDATE_CHECK=false` to turn it off, and then no request is made. If your compose file is from an earlier release, add `LATESTARR_UPDATE_CHECK: ${LATESTARR_UPDATE_CHECK:-}` under `environment:` first, as the compose file only passes in the settings it lists.
 
 <details>
 <summary>Technical details</summary>

@@ -282,6 +282,24 @@ describe("buildDesignMjml", () => {
       expect(html).toMatch(/<span class="latestarr-count" style="[^"]*color: ?#123456/);
     });
 
+    // Found testing 0.13.2: custom CSS that styles the bubbles rewrites
+    // their style attribute as "color: #0b5394", which the dark rules
+    // didn't match, so they kept their light colours in dark mode.
+    it("still gets dark colours when custom CSS styles the bubbles", async () => {
+      const html = await render(
+        design({ colors: { countText: "#0B5394", countBackground: "#FFF4CC" }, customCss: ".latestarr-count { letter-spacing: 0.02em; }" }),
+      );
+      for (const tag of bubble(html)) expect(tag).toContain("color: #0b5394; background: #fff4cc;");
+      expect(html).toMatch(/\.latestarr-count\[style\*="color:#0b5394"\], \.latestarr-count\[style\*="color: #0b5394"\] \{ color:#[0-9a-f]{6} !important; \}/);
+      expect(html).toMatch(/\.latestarr-count\[style\*="background: #fff4cc"\] \{ background:#[0-9a-f]{6} !important; \}/);
+      expect(html).toMatch(/\[style\*="color: #7c5a68"\]/);
+    });
+
+    it("only adds the spaced rules when there's custom CSS", async () => {
+      const html = await render(design({ colors: { countText: "#0B5394" } }));
+      expect(html).not.toMatch(/\[style\*="[a-z-]+: /);
+    });
+
     it("only takes 6-digit hex colours, as they reach the email's style", () => {
       for (const bad of ["red", "#fff", "#0b6e4f;background:url(x)", '#0b6e4f" onload="x', "0b6e4f"]) {
         expect(designSettingsSchema.safeParse({ colors: { countText: bad } }).success, bad).toBe(false);

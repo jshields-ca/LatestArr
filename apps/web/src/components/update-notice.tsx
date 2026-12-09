@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleOff, CloudOff, ShieldAlert } from "lucide-react";
 
 import { useHasRole, useOptionalAuth } from "@/components/auth-provider";
 import { CommandBox } from "@/components/command-box";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import type { UpdateStatus } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import {
   dismissUpdate,
   showsNotice,
@@ -36,6 +37,61 @@ function OutLink({ href, children }: { href: string; children: string }) {
       {children}
       <ArrowUpRight className="size-3.5" aria-hidden="true" />
     </a>
+  );
+}
+
+const CHECK_STATES = {
+  current: { Icon: CircleCheck, title: "You're up to date", tone: "text-emerald-700 dark:text-emerald-400" },
+  off: { Icon: CircleOff, title: "The update check is off", tone: "text-muted-foreground" },
+  unknown: { Icon: CloudOff, title: "Couldn't check for updates yet", tone: "text-amber-700 dark:text-amber-400" },
+};
+
+/**
+ * When there's nothing newer: the answer as the title, then the details as
+ * label and value rows, so it can be read at a glance.
+ */
+function CheckResult({ status }: { status: UpdateStatus }) {
+  const latest = status.enabled ? status.latest : null;
+  const state = !status.enabled ? "off" : latest && status.checkedAt ? "current" : "unknown";
+  const { Icon, title, tone } = CHECK_STATES[state];
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          <Icon className={cn("size-5 shrink-0", tone)} aria-hidden="true" />
+          {title}
+        </DialogTitle>
+        <DialogDescription>
+          {state === "off" ? (
+            <>
+              <code className="font-mono text-xs">LATESTARR_UPDATE_CHECK</code> is set to false, so
+              LatestArr doesn't ask GitHub about new releases.
+            </>
+          ) : state === "current" ? (
+            "LatestArr checks GitHub for a newer release once a day."
+          ) : (
+            "LatestArr tries once a day. If this doesn't change, the container may not be able to reach api.github.com."
+          )}
+        </DialogDescription>
+      </DialogHeader>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 rounded-md border bg-muted/40 px-3 py-2.5 text-sm">
+        <dt className="text-muted-foreground">Running</dt>
+        <dd className="font-mono tracking-tight">{status.current}</dd>
+        {latest && status.checkedAt ? (
+          <>
+            <dt className="text-muted-foreground">Latest release</dt>
+            <dd>
+              <span className="font-mono tracking-tight">{latest.version}</span>
+              {latest.publishedAt ? (
+                <span className="text-muted-foreground"> · {formatDate(latest.publishedAt)}</span>
+              ) : null}
+            </dd>
+            <dt className="text-muted-foreground">Last checked</dt>
+            <dd>{formatDateTime(status.checkedAt)}</dd>
+          </>
+        ) : null}
+      </dl>
+    </>
   );
 }
 
@@ -97,24 +153,7 @@ export function UpdateDialog({
       </>
     );
   } else {
-    body = (
-      <DialogHeader>
-        <DialogTitle>LatestArr {status.current}</DialogTitle>
-        <DialogDescription>
-          {!status.enabled ? (
-            <>
-              The update check is off, because{" "}
-              <code className="font-mono text-xs">LATESTARR_UPDATE_CHECK</code> is set to false.
-              LatestArr doesn't ask GitHub about new releases.
-            </>
-          ) : status.latest && status.checkedAt ? (
-            `You're on the latest release. Last checked ${formatDateTime(status.checkedAt)}.`
-          ) : (
-            "LatestArr hasn't been able to check for a newer release yet. It tries once a day."
-          )}
-        </DialogDescription>
-      </DialogHeader>
-    );
+    body = <CheckResult status={status} />;
   }
 
   return (

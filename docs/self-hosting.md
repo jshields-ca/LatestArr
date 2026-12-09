@@ -227,7 +227,13 @@ LatestArr only connects out to what you set up, plus one check of its own:
 - **Your email servers**, to send newsletters, tests and alerts.
 - **Your webhooks**, for failure alerts, if you set any.
 - **Your SSO provider**, if you set one up.
-- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Set `LATESTARR_UPDATE_CHECK=false` to turn it off; then no request is made.
+- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Set `LATESTARR_UPDATE_CHECK=false` to turn it off; then no request is made. The compose file only passes in the settings it lists, so a compose file from before 0.13.2 needs this line under `environment:` first:
+
+  ```yaml
+  LATESTARR_UPDATE_CHECK: ${LATESTARR_UPDATE_CHECK:-}
+  ```
+
+  To check it took, recreate the container (`docker compose up -d`): `docker logs latestarr` shows "Update check is off", and the dialog behind the version at the foot of the sidebar says so too.
 
 **Internal addresses are allowed on purpose.** Sources, email servers and webhooks are usually on your own network, so admins can point LatestArr at internal addresses, and **Test connection** shows whether they answer. Give admin accounts only to people you trust with your network.
 

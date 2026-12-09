@@ -408,6 +408,16 @@ function noticeMarkup(type: NoticeType, p: Palette, font: string): string {
   ].join("\n");
 }
 
+// Custom CSS is inlined into the elements it styles, and that rewrites
+// their whole style attribute with a space after each colon
+// ("color: #0b5394"), so the dark-mode rules below, which match
+// "color:#0b5394", missed those elements. With custom CSS (or code, which
+// can be written either way) each rule also matches the spaced form.
+function withSpaced(selector: string): string[] {
+  const twin = selector.replace(/\[style\*="([a-z-]+):(?! )/g, '[style*="$1: ');
+  return twin === selector ? [selector] : [selector, twin];
+}
+
 // Email clients honour dark mode in different ways: Apple Mail and others
 // apply prefers-color-scheme styles, Outlook.com marks the page with
 // data-ogsc/data-ogsb, and some (Thunderbird's dark toggle, Gmail's apps)
@@ -415,7 +425,7 @@ function noticeMarkup(type: NoticeType, p: Palette, font: string): string {
 // This declares support and swaps each of the design's inline colours for
 // its dark counterpart, matched by value, so no element needs its own
 // class. A design that is already dark is left as it is.
-function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edge?: TopEdge): string {
+function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edge?: TopEdge, spaced = false): string {
   const declare = `<mj-raw><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"></mj-raw>`;
   if (!isLight(p.background)) return `
     ${declare}`;
@@ -498,7 +508,7 @@ function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edg
     rules
       .map(([selectors, declaration, isBackground]) => {
         const prefix = outlook ? (isBackground ? "[data-ogsb] " : "[data-ogsc] ") : "";
-        return `${selectors.map((selector) => prefix + selector).join(", ")} { ${declaration} }`;
+        return `${(spaced ? selectors.flatMap(withSpaced) : selectors).map((selector) => prefix + selector).join(", ")} { ${declaration} }`;
       })
       .join("\n      ");
   return `
@@ -916,7 +926,7 @@ export const DARK_MODE_MARKER = "<!-- latestarr:dark-mode (dark-mode colours for
 const DARK_MODE_MARKER_PATTERN = /<!--\s*latestarr:dark-mode\b[^>]*-->/;
 
 export function expandDarkModeMarker(mjml: string, settings: DesignSettings): string {
-  return mjml.replace(DARK_MODE_MARKER_PATTERN, () => darkModeHead(paletteFor(settings), hasDarkLogo(settings)).trim());
+  return mjml.replace(DARK_MODE_MARKER_PATTERN, () => darkModeHead(paletteFor(settings), hasDarkLogo(settings), undefined, undefined, true).trim());
 }
 
 // Whether the logo options name a dark-mode image (it may still fail to
@@ -936,7 +946,7 @@ export function buildDesignMjml(settings: DesignSettings, options: { darkModeMar
   const noticeType = notice.title || notice.body ? notice.type : undefined;
   const darkMode = options.darkModeMarker
     ? `\n    ${DARK_MODE_MARKER}`
-    : darkModeHead(p, hasDarkLogo(settings), noticeType, edge);
+    : darkModeHead(p, hasDarkLogo(settings), noticeType, edge, css !== "");
   const head = `\n  <mj-head>${darkMode}${customCss}\n  </mj-head>`;
 
   // Without a lookback window (a code path only tests use) there's no date
