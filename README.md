@@ -73,7 +73,7 @@ Using Portainer, or prefer one file with no `.env`? See the [one-file setup](doc
 
 - **Keep a copy of `ENCRYPTION_KEY`** somewhere other than `.env`. Without it, the credentials stored in the database can't be read.
 - Before sending to real people, read [Deliverability](https://www.latestarr.app/docs/email-delivery/deliverability) (SPF, DKIM, and DMARC), or your digests may land in spam.
-- Exposing it to the internet? Put it behind a [reverse proxy with HTTPS](https://www.latestarr.app/docs/installation/reverse-proxy). It works just as well on your LAN or a VPN; only your email server needs to reach recipients.
+- Exposing it to the internet? Put it behind a [reverse proxy with HTTPS](https://www.latestarr.app/docs/installation/reverse-proxy). It works just as well on your LAN or a VPN; only your email server needs to reach recipients. The one exception is the Unsubscribe link, which recipients open at `PUBLIC_URL` (or `WEB_ORIGIN`): you can [publish only that page](docs/deliverability.md#publish-only-the-unsubscribe-page), or people can unsubscribe by replying.
 
 **Upgrading:** `docker compose pull && docker compose up -d`. LatestArr backs up its database first, then migrates it. Keep a copy of your `ENCRYPTION_KEY` somewhere safe; backups don't include it. See [Upgrading and backups](https://www.latestarr.app/docs/installation/upgrading).
 
