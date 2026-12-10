@@ -14,6 +14,8 @@ From a fresh install to a first sent newsletter. The [README's Quick start](../R
 
 ## 2. Configure
 
+The [Quick start](../README.md#quick-start) downloads the latest release's `env.example` straight to `.env`. From a clone of this repository instead:
+
 ```bash
 cp .env.example .env
 ```
