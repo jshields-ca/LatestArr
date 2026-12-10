@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import type { Role } from "@/lib/roles";
+import { hasRole, type Role } from "@/lib/roles";
 
 /** The sidebar's sections, in order (#332). Dashboard sits above them. */
 export const navGroups = ["Send", "Connect", "System"] as const;
@@ -42,3 +42,15 @@ export const navItems: NavItem[] = [
   { to: "/backups", label: "Backups", icon: DatabaseBackup, minRole: "admin", group: "System" },
   { to: "/logs", label: "Logs", icon: ScrollText, minRole: "admin", group: "System" },
 ];
+
+/**
+ * Where to go after signing in, given the page that sent someone to the
+ * sign-in screen. Signing out keeps the page you were on, so an editor
+ * signing in after an admin signed out of Users would land on "No access";
+ * a page their role can't open sends them to the dashboard instead.
+ */
+export function landingPath(from: string | undefined, role: string | undefined): string {
+  if (!from) return "/";
+  const page = navItems.find((item) => item.to !== "/" && (from === item.to || from.startsWith(`${item.to}/`)));
+  return page && !hasRole(role, page.minRole) ? "/" : from;
+}

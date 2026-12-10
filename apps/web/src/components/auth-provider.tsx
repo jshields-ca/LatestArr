@@ -9,7 +9,7 @@ type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 interface AuthContextValue {
   status: AuthStatus;
   user: AuthUser | null;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -39,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { user: loggedInUser } = await apiLogin(email, password);
     setUser(loggedInUser);
     setStatus("authenticated");
+    return loggedInUser;
   }, []);
 
   const logout = useCallback(async () => {

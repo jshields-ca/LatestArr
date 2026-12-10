@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { ApiError, getAuthProviders } from "@/lib/api";
 import { RECOVERY_DOCS_URL } from "@/lib/links";
+import { landingPath } from "@/lib/nav-items";
 import { ssoMessage, takeSsoOutcome } from "@/lib/sso";
 
 interface LocationState {
@@ -18,7 +19,7 @@ interface LocationState {
 }
 
 export function LoginPage() {
-  const { status, login } = useAuth();
+  const { status, user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -51,9 +52,10 @@ export function LoginPage() {
       .finally(() => setCheckingProviders(false));
   }, []);
 
+  const from = (location.state as LocationState | null)?.from?.pathname;
+
   if (status === "authenticated") {
-    const redirectTo = (location.state as LocationState | null)?.from?.pathname ?? "/";
-    return <Navigate to={redirectTo} replace />;
+    return <Navigate to={landingPath(from, user?.role)} replace />;
   }
 
   if (!checkingProviders && needsSetup) {
@@ -65,9 +67,8 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email, password);
-      const redirectTo = (location.state as LocationState | null)?.from?.pathname ?? "/";
-      navigate(redirectTo, { replace: true });
+      const signedIn = await login(email, password);
+      navigate(landingPath(from, signedIn.role), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {

@@ -137,9 +137,10 @@ describe("update notice", () => {
     const actor = userEvent.setup();
     renderWith("admin", { enabled: false, current: "0.13.1", latest: null, updateAvailable: false, checkedAt: null });
     await actor.click(await within(sidebar()).findByRole("button", { name: "v0.13.1" }));
-    const dialog = await screen.findByRole("dialog", { name: "LatestArr 0.13.1" });
-    expect(dialog).toHaveTextContent("The update check is off");
-    expect(dialog).toHaveTextContent("LATESTARR_UPDATE_CHECK");
+    const dialog = await screen.findByRole("dialog", { name: "The update check is off" });
+    expect(dialog).toHaveTextContent("LATESTARR_UPDATE_CHECK is set to false");
+    expect(within(dialog).getByRole("definition")).toHaveTextContent("0.13.1");
+    expect(dialog).not.toHaveTextContent("Last checked");
   });
 
   it("says when it's the latest release", async () => {
@@ -148,7 +149,25 @@ describe("update notice", () => {
     const version = await within(sidebar()).findByRole("button", { name: "v0.13.1" });
     expect(within(sidebar()).queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
     await actor.click(version);
-    expect(await screen.findByRole("dialog")).toHaveTextContent("You're on the latest release.");
+    // Found testing 0.13.2: one long sentence was hard to scan, so the
+    // answer is the title and the details are label and value rows.
+    const dialog = await screen.findByRole("dialog", { name: "You're up to date" });
+    const rows = within(dialog).getAllByRole("term").map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+    expect(rows).toEqual([
+      ["Running", "0.13.2"],
+      ["Latest release", expect.stringMatching(/^0\.13\.2 · /)],
+      ["Last checked", expect.any(String)],
+    ]);
+    expect(await axe(dialog)).toHaveNoViolations();
+  });
+
+  it("says when it hasn't been able to check yet", async () => {
+    const actor = userEvent.setup();
+    renderWith("admin", { enabled: true, current: "0.13.1", latest: null, updateAvailable: false, checkedAt: null });
+    await actor.click(await within(sidebar()).findByRole("button", { name: "v0.13.1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Couldn't check for updates yet" });
+    expect(dialog).toHaveTextContent("api.github.com");
+    expect(within(dialog).getAllByRole("term").map((term) => term.textContent)).toEqual(["Running"]);
   });
 
   it("never asks for editors or viewers, who see the version as plain text", async () => {
