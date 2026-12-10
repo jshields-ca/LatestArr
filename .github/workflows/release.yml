@@ -133,10 +133,19 @@ jobs:
         if: steps.check_version.outputs.is_new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+        # The Compose files go on the release as assets, so the README and
+        # latestarr.app can link to releases/latest/download/... and never
+        # need a version bumped. GitHub renames an asset whose name starts
+        # with a dot, so .env.example is uploaded as env.example.
         run: |
+          mkdir -p /tmp/release-assets
+          cp docker-compose.yml /tmp/release-assets/docker-compose.yml
+          cp .env.example /tmp/release-assets/env.example
           gh release create "v${{ steps.check_version.outputs.version }}" \
             --title "v${{ steps.check_version.outputs.version }}" \
-            --notes-file /tmp/release-notes.md
+            --notes-file /tmp/release-notes.md \
+            /tmp/release-assets/docker-compose.yml \
+            /tmp/release-assets/env.example
 
   # :latest tracks the latest tagged *release*, not every main commit — a
   # self-hoster pulling :latest should always land on something that went
