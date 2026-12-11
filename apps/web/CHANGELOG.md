@@ -1,5 +1,11 @@
 # @latestarr/web
 
+## 0.13.3
+
+### Patch Changes
+
+- [#538](https://github.com/jshields-ca/LatestArr/pull/538) [`b0e013b`](https://github.com/jshields-ca/LatestArr/commit/b0e013be855b9b6a9267275617293184b22d4386) - The "locked out" links on the sign-in and **Forgot password** pages now open [Locked out?](https://www.latestarr.app/docs/security/locked-out) on latestarr.app, like the app's other help links. Before, they opened `docs/self-hosting.md` on GitHub. The steps are the same.
+
 ## 0.13.2
 
 ### Patch Changes
