@@ -71,7 +71,7 @@ describe("signing in without a password", () => {
     expect(await screen.findByText(/Ask another admin to reset it/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /locked out/ })).toHaveAttribute(
       "href",
-      expect.stringContaining("self-hosting.md#locked-out"),
+      "https://www.latestarr.app/docs/security/locked-out",
     );
     expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
   });
@@ -105,6 +105,18 @@ describe("ForgotPasswordPage", () => {
     await user.type(screen.getByLabelText("Email"), "sam@example.com");
     await user.click(screen.getByRole("button", { name: "Send reset link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Wait a few minutes");
+  });
+
+  it("links to the locked-out steps on the docs site", () => {
+    render(
+      <MemoryRouter>
+        <ForgotPasswordPage />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Other ways back in" })).toHaveAttribute(
+      "href",
+      "https://www.latestarr.app/docs/security/locked-out",
+    );
   });
 });
 
