@@ -17,11 +17,11 @@
     "version-packages": "node scripts/write-changelog.mjs && changeset version && node scripts/sync-root-version.mjs"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "^2.0.0",
+    "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.1.0",
     "@changesets/get-github-info": "^1.0.1",
-    "prettier": "^3.10.1",
-    "turbo": "^2.11.13"
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
