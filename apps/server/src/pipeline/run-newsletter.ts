@@ -32,6 +32,7 @@ import {
 } from "./embed-images.js";
 import { type LibraryChoice, libraryChoices } from "./library-choice.js";
 import { mergeSharedServerItems, type FetchedFromSource } from "./shared-server-items.js";
+import { mergeAcrossServers } from "./across-servers.js";
 import { renderMjmlTemplate } from "../render/mjml-template.js";
 import { htmlToPlainText } from "../render/plain-text.js";
 import { buildSourceButtons, type SourceButton } from "../render/source-buttons.js";
@@ -246,8 +247,11 @@ async function fetchRecentItemsFromSources(
   log: Logger,
   serverIds: Map<string, string>,
   choices: Map<string, LibraryChoice>,
+  { acrossServers = false }: { acrossServers?: boolean } = {},
 ): Promise<FetchedItems> {
   const fetched: FetchedFromSource[] = [];
+  // Which of fetched each item came from, for the merge across servers.
+  const sourceIndex = new Map<NewItem, number>();
   const sourceByItem = new Map<NewItem, ItemImageSource>();
   const readSourceIds: string[] = [];
 
@@ -267,6 +271,7 @@ async function fetchRecentItemsFromSources(
         since,
         mediaKinds: fetchKinds(link, adapter),
         libraryIds,
+        outsideIds: acrossServers,
         onCapReached: () => {
           capReached = true;
         },
@@ -279,7 +284,10 @@ async function fetchRecentItemsFromSources(
         `"${source.name}" may have more new items than LatestArr read: it reads up to ${MAX_RECENT_ITEMS} per source (per library for Plex and Audiobookshelf) each time`,
       );
     }
-    for (const item of sourceItems) sourceByItem.set(item, { adapter, config });
+    for (const item of sourceItems) {
+      sourceByItem.set(item, { adapter, config });
+      sourceIndex.set(item, fetched.length);
+    }
     readSourceIds.push(source.id);
     fetched.push({
       sourceName: source.name,
@@ -290,12 +298,20 @@ async function fetchRecentItemsFromSources(
   }
 
   // A Plex server and its Tautulli return the same items: list each once (#391).
-  const { items, leftOut } = mergeSharedServerItems(fetched);
-  for (const { from, keptFrom, count } of leftOut) {
+  const shared = mergeSharedServerItems(fetched);
+  for (const { from, keptFrom, count } of shared.leftOut) {
     log.debug(`Left out ${count} item(s) from "${from}" that "${keptFrom}" also returned: both read the same server`);
   }
+  if (!acrossServers) return { items: shared.items, sourceByItem, readSourceIds };
 
-  return { items, sourceByItem, readSourceIds };
+  // Two different servers over the same files (#392), when asked for.
+  const across = mergeAcrossServers(shared.items, (item) => sourceIndex.get(item) ?? 0);
+  for (const { from, keptFrom, count } of across.leftOut) {
+    log.debug(
+      `Left out ${count} item(s) from "${fetched[from]?.sourceName}" that "${fetched[keptFrom]?.sourceName}" also has (same IMDb, TMDB, TVDB or ISBN)`,
+    );
+  }
+  return { items: across.items, sourceByItem, readSourceIds };
 }
 
 // A preview or send that read a source shows it works, so the source stops
@@ -452,7 +468,15 @@ async function renderNewsletterContent(
 
   const serverIds = await resolveServerIds(linkedSources, log);
   const choices = resolveLibraryChoices(linkedSources, serverIds, log);
-  const { items, sourceByItem, readSourceIds } = await fetchRecentItemsFromSources(linkedSources, since, log, serverIds, choices);
+  const acrossServers = { acrossServers: newsletter.showOnceAcrossServers };
+  const { items, sourceByItem, readSourceIds } = await fetchRecentItemsFromSources(
+    linkedSources,
+    since,
+    log,
+    serverIds,
+    choices,
+    acrossServers,
+  );
   await markSourcesWorking(db, readSourceIds ?? [], log);
   // Real posterUrls are swapped for opaque placeholder tokens *before* any
   // template rendering happens (see embed-images.ts): a section's count/
@@ -471,7 +495,7 @@ async function renderNewsletterContent(
     // No "since" cutoff: the fallback exists for when nothing was added in
     // the lookback window, so it has to look further back than that.
     needsFallback
-      ? fetchRecentItemsFromSources(linkedSources, new Date(0), log, serverIds, choices)
+      ? fetchRecentItemsFromSources(linkedSources, new Date(0), log, serverIds, choices, acrossServers)
       : Promise.resolve(EMPTY_FETCHED_ITEMS),
   ]);
   const logo = await resolveLogo(db, settings, { fetchUrls: !forPreview, log });

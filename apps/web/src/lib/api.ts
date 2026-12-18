@@ -687,6 +687,8 @@ export interface Newsletter {
   isEnabled: boolean;
   lookbackDays: number;
   skipWhenEmpty: boolean;
+  /** List an item once when two servers both have it (#392). */
+  showOnceAcrossServers: boolean;
   createdAt: string;
   updatedAt: string;
   /** Only on the newsletters list (#512); a newsletter just saved has none. */
@@ -773,6 +775,7 @@ export function updateNewsletter(
   id: string,
   input: Omit<Partial<CreateNewsletterInput>, "templateId" | "smtpProfileId"> & {
     isEnabled?: boolean;
+    showOnceAcrossServers?: boolean;
     templateId?: string | null;
     smtpProfileId?: string | null;
   },

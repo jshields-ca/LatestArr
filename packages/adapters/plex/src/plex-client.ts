@@ -27,6 +27,9 @@ export interface PlexMetadataItem {
   year?: number;
   /** An album's number of tracks (a show's or season's episodes). */
   leafCount?: number;
+  /** Outside IDs ("imdb://tt0111161", "tmdb://278", "tvdb://81189"), sent
+   * when asked for with includeGuids=1 (#392). */
+  Guid?: { id: string }[];
 }
 
 interface PlexEnvelope<T> {
@@ -167,6 +170,21 @@ export async function getRecentlyAdded(
   const container = await callPlex<{ Metadata?: PlexMetadataItem[] }>(baseUrl, path, token, {
     "X-Plex-Container-Start": String(start),
     "X-Plex-Container-Size": String(count),
+    includeGuids: "1",
   });
+  return container.Metadata ?? [];
+}
+
+// Several items' metadata in one request (Plex takes a comma-separated
+// list of rating keys), with their outside IDs: for the shows of new
+// episodes, whose IDs the episodes don't carry (#392).
+export async function getItemsWithGuids(baseUrl: string, token: string, ratingKeys: string[]): Promise<PlexMetadataItem[]> {
+  if (ratingKeys.length === 0) return [];
+  const container = await callPlex<{ Metadata?: PlexMetadataItem[] }>(
+    baseUrl,
+    `/library/metadata/${ratingKeys.map((key) => encodeURIComponent(key)).join(",")}`,
+    token,
+    { includeGuids: "1" },
+  );
   return container.Metadata ?? [];
 }

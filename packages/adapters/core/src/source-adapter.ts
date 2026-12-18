@@ -52,12 +52,72 @@ export interface NewItem {
    * rating key), so a season row from another source reading that server
    * is known to be these episodes (#466). */
   seasonId?: string;
+  /** IDs other sites give this item (IMDb, TMDB, TVDB, ISBN), so the same
+   * film on two different servers can be listed once (#392). Normalised by
+   * outsideIdsFrom. For an episode, its own IDs. */
+  outsideIds?: OutsideIds;
+  /** For an episode or season: its show's outside IDs and its numbers,
+   * which match more reliably across servers than an episode's own IDs. */
+  show?: { outsideIds: OutsideIds; season?: number; episode?: number };
   /** Play count over the window a "most watched" query was made for —
    * only present on items returned by fetchPopularItems. */
   playCount?: number;
   /** Distinct viewer/user count over that same window — same caveat. */
   uniqueViewerCount?: number;
   raw?: unknown;
+}
+
+export interface OutsideIds {
+  imdb?: string;
+  tmdb?: string;
+  tvdb?: string;
+  isbn?: string;
+  asin?: string;
+}
+
+/** An ISBN-10 as ISBN-13, so the two forms of one book match. */
+function isbn13(digits: string): string | undefined {
+  if (/^97[89]\d{10}$/.test(digits)) return digits;
+  if (!/^\d{9}[\dX]$/.test(digits)) return undefined;
+  const core = `978${digits.slice(0, 9)}`;
+  const sum = [...core].reduce((total, digit, i) => total + Number(digit) * (i % 2 === 0 ? 1 : 3), 0);
+  return `${core}${(10 - (sum % 10)) % 10}`;
+}
+
+const ID_PATTERNS: Record<keyof OutsideIds, RegExp> = {
+  imdb: /^tt\d{5,12}$/,
+  tmdb: /^[1-9]\d{0,11}$/,
+  tvdb: /^[1-9]\d{0,11}$/,
+  isbn: /^\d{13}$/,
+  asin: /^[A-Z0-9]{10}$/,
+};
+
+/**
+ * Outside IDs from what a server reports, kept only when they look like
+ * one: Jellyfin and Emby's ProviderIds ({ Imdb, Tmdb, Tvdb, Isbn }, any
+ * case), or Plex's Guid list ("imdb://tt0111161", "tmdb://278"). Anything
+ * else is dropped, so a blank or odd value can't make two items match.
+ * Returns undefined when none is left.
+ */
+export function outsideIdsFrom(input: Record<string, unknown> | { id?: unknown }[] | null | undefined): OutsideIds | undefined {
+  if (!input) return undefined;
+  const pairs: [string, unknown][] = Array.isArray(input)
+    ? input.flatMap((guid) => {
+        const match = typeof guid?.id === "string" ? /^([a-z]+):\/\/(.+)$/i.exec(guid.id) : null;
+        return match ? [[match[1]!, match[2]!] as [string, unknown]] : [];
+      })
+    : Object.entries(input);
+  const ids: OutsideIds = {};
+  for (const [rawKey, rawValue] of pairs) {
+    const key = rawKey.toLowerCase() as keyof OutsideIds;
+    if (!(key in ID_PATTERNS) || ids[key] || (typeof rawValue !== "string" && typeof rawValue !== "number")) continue;
+    let value = String(rawValue).trim();
+    if (key === "imdb") value = value.toLowerCase();
+    if (key === "asin") value = value.toUpperCase();
+    if (key === "isbn") value = isbn13(value.replace(/[-\s]/g, "").toUpperCase()) ?? "";
+    if (ID_PATTERNS[key].test(value)) ids[key] = value;
+  }
+  return Object.keys(ids).length > 0 ? ids : undefined;
 }
 
 export interface SourceCapabilities {
@@ -148,6 +208,11 @@ export interface FetchRecentItemsParams {
   /** Called when a read stopped at MAX_RECENT_ITEMS (per source, or per
    *  library for Audiobookshelf), so there may be newer items it missed. */
   onCapReached?: () => void;
+  /** Also look up what an item's outside IDs need extra requests for
+   *  (a show's IDs, for its episodes), because the newsletter lists each
+   *  item once across servers (#392). IDs that come with the list are
+   *  returned either way. */
+  outsideIds?: boolean;
 }
 
 export interface FetchPopularItemsParams {

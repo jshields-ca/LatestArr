@@ -197,6 +197,44 @@ describe("fetchRecentItems", () => {
     });
   });
 
+  // #392: the IDs other sites give an item, to match it on another server.
+  it("reads each item's outside IDs, and its show's when asked", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(serverInfo))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          Items: [
+            { ...movie, ProviderIds: { Imdb: "tt0111161", Tmdb: "278" } },
+            { ...episode, ProviderIds: { Tvdb: "349232" } },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ Items: [{ Id: "s1", Name: "Night Shift", Type: "Series", ProviderIds: { Tvdb: "81189", Imdb: "tt0903747" } }] }));
+
+    const items = await jellyfinAdapter.fetchRecentItems(config, { since, outsideIds: true });
+
+    expect(requestAt(1).url.searchParams.get("Fields")).toContain("ProviderIds");
+    expect(Object.fromEntries(requestAt(2).url.searchParams)).toEqual({ Ids: "s1", Fields: "ProviderIds" });
+    expect(items[0]!.outsideIds).toEqual({ imdb: "tt0111161", tmdb: "278" });
+    expect(items[1]!.outsideIds).toEqual({ tvdb: "349232" });
+    expect(items[1]!.show).toEqual({ outsideIds: { tvdb: "81189", imdb: "tt0903747" }, season: 2, episode: 5 });
+  });
+
+  it("doesn't look up shows unless asked, and a failed lookup only loses the show's IDs", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(serverInfo)).mockResolvedValueOnce(jsonResponse({ Items: [episode] }));
+    const [plain] = await jellyfinAdapter.fetchRecentItems(config, { since });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(plain!.show).toBeUndefined();
+
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(serverInfo))
+      .mockResolvedValueOnce(jsonResponse({ Items: [episode] }))
+      .mockResolvedValueOnce(jsonResponse({}, 500));
+    const [item] = await jellyfinAdapter.fetchRecentItems(config, { since, outsideIds: true });
+    expect(item!.title).toBe("Night Shift");
+    expect(item!.show).toBeUndefined();
+  });
+
   it("builds Emby's own item links", async () => {
     mockFetch
       .mockResolvedValueOnce(jsonResponse(serverInfo))

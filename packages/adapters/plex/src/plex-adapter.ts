@@ -9,12 +9,21 @@ import type {
   SourceLibrary,
   SourceUser,
 } from "@latestarr/adapter-core";
-import { buildPlexWebDeepLink, fillAlbumOverviews, plexWebAppUrl, readNewest, releaseDateOf } from "@latestarr/adapter-core";
+import {
+  buildPlexWebDeepLink,
+  fillAlbumOverviews,
+  outsideIdsFrom,
+  plexWebAppUrl,
+  readNewest,
+  releaseDateOf,
+  type OutsideIds,
+} from "@latestarr/adapter-core";
 import {
   buildImageUrl,
   fetchImage,
   getAccounts,
   getItemSummary,
+  getItemsWithGuids,
   getLibraries,
   getRecentlyAdded,
   getServerIdentity,
@@ -131,6 +140,45 @@ function buildExternalUrl(
 // shape rather than some being wide video stills.
 function posterPath(kind: MediaKind, item: PlexMetadataItem): string | undefined {
   return (kind === "tv_episode" && item.grandparentThumb) || item.thumb;
+}
+
+// At most this many shows are looked up per read, 50 to a request: a long
+// lookback (the "something random" fallback reads everything) shouldn't
+// turn into hundreds of requests. Episodes of shows past it still match on
+// their own IDs.
+const MAX_SHOW_LOOKUPS = 150;
+const SHOWS_PER_REQUEST = 50;
+
+/**
+ * The outside IDs of the shows these episodes and seasons belong to
+ * (#392), by the show's rating key. Best-effort: a failed lookup leaves
+ * those items to match on their own IDs.
+ */
+async function showOutsideIds(baseUrl: string, token: string, items: PlexMetadataItem[]): Promise<Map<string, OutsideIds>> {
+  const keys = [
+    ...new Set(
+      items.flatMap((item) => {
+        const key = item.type === "episode" ? item.grandparentRatingKey : item.type === "season" ? item.parentRatingKey : undefined;
+        return key ? [key] : [];
+      }),
+    ),
+  ].slice(0, MAX_SHOW_LOOKUPS);
+  const found = new Map<string, OutsideIds>();
+  for (let i = 0; i < keys.length; i += SHOWS_PER_REQUEST) {
+    const shows = await getItemsWithGuids(baseUrl, token, keys.slice(i, i + SHOWS_PER_REQUEST)).catch(() => []);
+    for (const show of shows) {
+      const ids = outsideIdsFrom(show.Guid);
+      if (ids) found.set(show.ratingKey, ids);
+    }
+  }
+  return found;
+}
+
+function showOf(kind: MediaKind, item: PlexMetadataItem, shows: Map<string, OutsideIds>): NewItem["show"] {
+  const key = kind === "tv_episode" ? item.grandparentRatingKey : kind === "tv_season" ? item.parentRatingKey : undefined;
+  const ids = key ? shows.get(key) : undefined;
+  if (!ids) return undefined;
+  return kind === "tv_episode" ? { outsideIds: ids, season: item.parentIndex, episode: item.index } : { outsideIds: ids, season: item.index };
 }
 
 export const plexAdapter: SourceAdapter = {
@@ -261,8 +309,24 @@ export const plexAdapter: SourceAdapter = {
               ? buildPlexWebDeepLink(webUrl, machineIdentifier, item.grandparentRatingKey)
               : undefined,
           }),
+          ...(outsideIdsFrom(item.Guid) && { outsideIds: outsideIdsFrom(item.Guid) }),
           raw: item,
         });
+      }
+    }
+
+    // A show's IDs match an episode more reliably than its own (#392), but
+    // only the show carries them: looked up only for a newsletter that
+    // lists items once across servers.
+    if (params.outsideIds) {
+      const shows = await showOutsideIds(
+        config.baseUrl,
+        token,
+        results.map((item) => item.raw as PlexMetadataItem),
+      );
+      for (const item of results) {
+        const show = showOf(item.kind, item.raw as PlexMetadataItem, shows);
+        if (show) item.show = show;
       }
     }
 

@@ -1,0 +1,1 @@
+ALTER TABLE `newsletters` ADD `show_once_across_servers` integer DEFAULT false NOT NULL;

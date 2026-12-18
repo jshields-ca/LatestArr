@@ -39,6 +39,8 @@ export interface BaseItem {
   SeriesPrimaryImageTag?: string;
   /** Book or audiobook author(s). */
   AlbumArtist?: string;
+  /** Outside IDs: { Imdb, Tmdb, Tvdb, ... } (#392). Needs Fields=ProviderIds. */
+  ProviderIds?: Record<string, string>;
   People?: { Name: string; Type?: string }[];
 }
 
@@ -112,7 +114,7 @@ export function getUsers(flavor: ServerFlavor, baseUrl: string, apiKey: string):
 
 export const RECENT_ITEM_TYPES = ["Movie", "Episode", "Book", "AudioBook"];
 
-const RECENT_ITEM_FIELDS = ["DateCreated", "Overview", "Genres", "PremiereDate", "People"];
+const RECENT_ITEM_FIELDS = ["DateCreated", "Overview", "Genres", "PremiereDate", "People", "ProviderIds"];
 
 // Newest first across the whole server, or one library when parentId is
 // given. Neither server filters by date added, so callers page in `limit`
@@ -132,6 +134,22 @@ export async function getRecentItems(
     StartIndex: String(options.startIndex ?? 0),
     Fields: RECENT_ITEM_FIELDS.join(","),
     ...(options.parentId && { ParentId: options.parentId }),
+  });
+  return body.Items ?? [];
+}
+
+// Several items by id, with their outside IDs: for the shows of new
+// episodes, whose IDs the episodes don't carry (#392).
+export async function getItemsWithProviderIds(
+  flavor: ServerFlavor,
+  baseUrl: string,
+  apiKey: string,
+  ids: string[],
+): Promise<BaseItem[]> {
+  if (ids.length === 0) return [];
+  const body = await call<{ Items?: BaseItem[] }>(flavor, baseUrl, apiKey, "/Items", {
+    Ids: ids.join(","),
+    Fields: "ProviderIds",
   });
   return body.Items ?? [];
 }
