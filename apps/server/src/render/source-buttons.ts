@@ -18,6 +18,16 @@ export interface SourceButtonInput {
   name: string;
   publicUrl?: string | null;
   kinds: string[];
+  /** The kinds whose sections show this source's button, as set on the
+   *  source (#540); null or absent means all of `kinds`. */
+  watchKinds?: readonly string[] | null;
+}
+
+/** The kinds a source's button shows under: what it provides, less any
+ *  its "Where to watch" choice leaves out (#540). */
+export function buttonKinds(source: Pick<SourceButtonInput, "kinds" | "watchKinds">): string[] {
+  const { kinds, watchKinds } = source;
+  return watchKinds ? kinds.filter((kind) => watchKinds.includes(kind)) : [...kinds];
 }
 
 // A Tautulli source's public URL is the Plex address people watch on.
@@ -49,10 +59,15 @@ export function buildSourceButtons(sources: SourceButtonInput[]): SourceButton[]
   for (const source of sources) {
     const url = source.publicUrl?.trim();
     if (!url) continue;
+    // A source whose "Where to watch" choice leaves out every kind it has
+    // gets no button at all, anywhere in the email (#540).
+    const kinds = buttonKinds(source);
+    if (kinds.length === 0 && source.kinds.length > 0) continue;
     const existing = byUrl.get(url);
-    // The same address twice (a Plex and its Tautulli, say) is one button.
-    if (existing) existing.kinds = [...new Set([...existing.kinds, ...source.kinds])];
-    else byUrl.set(url, { ...source, publicUrl: url, kinds: [...source.kinds] });
+    // The same address twice (a Plex and its Tautulli, say) is one button,
+    // under every section either source's choice allows.
+    if (existing) existing.kinds = [...new Set([...existing.kinds, ...kinds])];
+    else byUrl.set(url, { ...source, publicUrl: url, kinds });
   }
 
   const unique = [...byUrl.values()];

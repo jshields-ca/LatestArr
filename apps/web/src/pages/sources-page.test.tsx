@@ -249,6 +249,85 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ publicUrl: "" });
   });
 
+  describe("Where to watch (#540)", () => {
+    const jellyfin = {
+      ...exampleSource,
+      id: "2",
+      name: "Home Jellyfin",
+      kind: "jellyfin",
+      publicUrl: "https://jf.example.com",
+      mediaKinds: ["movie", "tv_episode", "tv_season", "book", "audiobook"],
+      defaultMediaKinds: ["movie", "tv_episode", "tv_season", "book", "audiobook"],
+      libraryChoice: true,
+      watchKinds: null,
+    };
+
+    it("turns sections off for the source and saves only what changed", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [jellyfin] });
+      render(<SourcesPage />);
+      await screen.findByText("Home Jellyfin");
+
+      await user.click(screen.getByRole("button", { name: "Edit Home Jellyfin" }));
+      const dialog = await screen.findByRole("dialog");
+      const group = within(dialog).getByRole("group", { name: "Where to watch" });
+      expect(within(group).getByRole("button", { name: "Books" })).toHaveAttribute("aria-pressed", "true");
+
+      await user.click(within(group).getByRole("button", { name: "Books" }));
+      await user.click(within(group).getByRole("button", { name: "Audiobooks" }));
+      expect(within(group).getByRole("button", { name: "Books" })).toHaveAttribute("aria-pressed", "false");
+
+      const saved = { ...jellyfin, watchKinds: ["movie", "tv_episode", "tv_season"] };
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { source: saved }));
+      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      const [, init] = findMutatingCall("/api/sources/2");
+      expect(JSON.parse(init.body as string)).toMatchObject({ watchKinds: ["movie", "tv_episode", "tv_season"] });
+      expect(await screen.findByText("Where to watch: Movies, TV")).toBeInTheDocument();
+    });
+
+    it("doesn't send the choice when it wasn't touched", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [jellyfin] });
+      render(<SourcesPage />);
+      await screen.findByText("Home Jellyfin");
+
+      await user.click(screen.getByRole("button", { name: "Edit Home Jellyfin" }));
+      const dialog = await screen.findByRole("dialog");
+      await user.type(within(dialog).getByLabelText("Name"), " 2");
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { source: { ...jellyfin, name: "Home Jellyfin 2" } }));
+      await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      const [, init] = findMutatingCall("/api/sources/2");
+      expect(JSON.parse(init.body as string)).not.toHaveProperty("watchKinds");
+    });
+
+    it("asks for a Public URL before the choice can change", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [{ ...jellyfin, publicUrl: null }] });
+      render(<SourcesPage />);
+      await screen.findByText("Home Jellyfin");
+
+      await user.click(screen.getByRole("button", { name: "Edit Home Jellyfin" }));
+      const dialog = await screen.findByRole("dialog");
+      const group = within(dialog).getByRole("group", { name: "Where to watch" });
+      expect(within(group).getByRole("button", { name: "Movies" })).toBeDisabled();
+      expect(within(dialog).getByText("Add a Public URL to show a Where to watch button for this source.")).toBeInTheDocument();
+    });
+
+    it("has no accessibility violations with the choice showing", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [jellyfin] });
+      const { container } = render(<SourcesPage />);
+      await screen.findByText("Home Jellyfin");
+      await user.click(screen.getByRole("button", { name: "Edit Home Jellyfin" }));
+      await screen.findByRole("dialog");
+      expect(await axe(container.ownerDocument.body)).toHaveNoViolations();
+    });
+  });
+
   it("rejects partially-filled credentials on edit rather than sending an incomplete replace", async () => {
     const user = userEvent.setup();
     mockLoad({ sources: [{ ...exampleSource, kind: "booklore" }] }, ALL_KINDS);

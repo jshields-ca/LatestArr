@@ -439,6 +439,61 @@ describe("full source lifecycle", () => {
     expect(clearResponse.json().source.publicUrl).toBeNull();
   });
 
+  it("stores a Where to watch choice, drops kinds the source lacks, and stores all as null (#540)", async () => {
+    const id = await createSource();
+    const patch = (watchKinds: unknown) =>
+      app.inject({
+        method: "PATCH",
+        url: `/api/sources/${id}`,
+        cookies: { latestarr_session: sessionCookie },
+        payload: { watchKinds },
+      });
+
+    // Tautulli has movies, TV and music; "book" isn't one of them.
+    const chosen = await patch(["movie", "book"]);
+    expect(chosen.statusCode).toBe(200);
+    expect(chosen.json().source.watchKinds).toEqual(["movie"]);
+
+    const none = await patch([]);
+    expect(none.json().source.watchKinds).toEqual([]);
+
+    const all = await patch(["movie", "tv_episode", "tv_season", "album"]);
+    expect(all.json().source.watchKinds).toBeNull();
+
+    await patch(["movie"]);
+    const reset = await patch(null);
+    expect(reset.json().source.watchKinds).toBeNull();
+
+    expect((await patch(["podcast"])).statusCode).toBe(400);
+  });
+
+  it("leaves the Where to watch choice alone when other fields change", async () => {
+    const id = await createSource();
+    await app.inject({
+      method: "PATCH",
+      url: `/api/sources/${id}`,
+      cookies: { latestarr_session: sessionCookie },
+      payload: { watchKinds: ["movie"] },
+    });
+    const renamed = await app.inject({
+      method: "PATCH",
+      url: `/api/sources/${id}`,
+      cookies: { latestarr_session: sessionCookie },
+      payload: { name: "Renamed" },
+    });
+    expect(renamed.json().source.watchKinds).toEqual(["movie"]);
+  });
+
+  it("404s a Where to watch choice for an unknown id", async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/sources/nope",
+      cookies: { latestarr_session: sessionCookie },
+      payload: { watchKinds: ["movie"] },
+    });
+    expect(response.statusCode).toBe(404);
+  });
+
   it("re-encrypts credentials on update and the new value reaches the adapter", async () => {
     const id = await createSource();
 

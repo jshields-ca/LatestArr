@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { includedKinds, isGroupIncluded, kindGroupsOf, toggledFilter } from "./source-kinds";
+import {
+  includedKinds,
+  isGroupIncluded,
+  isWatchGroupOn,
+  kindGroupsOf,
+  toggledFilter,
+  toggledWatchKinds,
+  watchSummary,
+} from "./source-kinds";
 
 const plex = {
   mediaKinds: ["movie", "tv_episode", "tv_season", "album"],
@@ -37,5 +45,33 @@ describe("source kinds", () => {
     expect(toggledFilter({ ...plex, mediaTypeFilter: withMusic }, music!)).toBeNull();
     expect(toggledFilter(plex, tv!)).toEqual(["movie"]);
     expect(toggledFilter({ ...plex, mediaTypeFilter: ["album"] }, movies!)).toEqual(["movie", "album"]);
+  });
+});
+
+describe("where to watch (#540)", () => {
+  const jellyfin = ["movie", "tv_episode", "tv_season", "book", "audiobook"];
+  const [movies, tv, books, audiobooks] = kindGroupsOf(jellyfin);
+
+  it("starts with every group on", () => {
+    expect(kindGroupsOf(jellyfin).every((group) => isWatchGroupOn(null, group))).toBe(true);
+    expect(watchSummary(jellyfin, null)).toBeNull();
+  });
+
+  it("turns groups off in the source's order, TV as both its kinds", () => {
+    const noBooks = toggledWatchKinds(jellyfin, null, books!);
+    expect(noBooks).toEqual(["movie", "tv_episode", "tv_season", "audiobook"]);
+    const videoOnly = toggledWatchKinds(jellyfin, noBooks, audiobooks!);
+    expect(videoOnly).toEqual(["movie", "tv_episode", "tv_season"]);
+    expect(watchSummary(jellyfin, videoOnly)).toBe("Movies, TV");
+    expect(toggledWatchKinds(jellyfin, videoOnly, tv!)).toEqual(["movie"]);
+  });
+
+  it("goes back to null once everything is on again", () => {
+    expect(toggledWatchKinds(jellyfin, ["movie", "tv_episode", "tv_season", "book"], audiobooks!)).toBeNull();
+  });
+
+  it("can turn every group off", () => {
+    expect(toggledWatchKinds(jellyfin, ["movie"], movies!)).toEqual([]);
+    expect(watchSummary(jellyfin, [])).toBe("none");
   });
 });

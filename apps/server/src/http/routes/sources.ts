@@ -1,4 +1,4 @@
-import { getAdapter, listAdapterKinds, mediaKindsFor } from "@latestarr/adapter-core";
+import { getAdapter, listAdapterKinds, MEDIA_KINDS, mediaKindsFor, type SourceAdapter } from "@latestarr/adapter-core";
 import { decrypt, encrypt } from "@latestarr/crypto";
 import { type Db, sourceConnections } from "@latestarr/db";
 import { eq } from "drizzle-orm";
@@ -49,11 +49,26 @@ const publicUrlSchema = z
   ])
   .optional();
 
+// "Where to watch" (#540): the kinds whose sections show this source's
+// button. null puts it back to every kind.
+const watchKindsSchema = z.array(z.enum(MEDIA_KINDS)).nullable().optional();
+
+// Kinds the source doesn't have are dropped, and a choice of all of them is
+// stored as null, so a kind the source gains later (as music did) shows its
+// button like any other.
+function storedWatchKinds(adapter: SourceAdapter, watchKinds: readonly string[] | null): string[] | null {
+  if (watchKinds === null) return null;
+  const supported = adapter.capabilities.supportsMediaKinds;
+  const chosen = supported.filter((kind) => watchKinds.includes(kind));
+  return chosen.length === supported.length ? null : chosen;
+}
+
 const createSourceSchema = z.object({
   name: z.string().trim().min(1, "name is required"),
   kind: z.string().trim().min(1, "kind is required"),
   baseUrl: z.url("baseUrl must be a valid URL"),
   publicUrl: publicUrlSchema,
+  watchKinds: watchKindsSchema,
   credentials: z.record(z.string(), z.string()),
 });
 
@@ -63,6 +78,7 @@ const updateSourceSchema = z.object({
   name: z.string().trim().min(1).optional(),
   baseUrl: z.url("baseUrl must be a valid URL").optional(),
   publicUrl: publicUrlSchema,
+  watchKinds: watchKindsSchema,
   credentials: z.record(z.string(), z.string()).optional(),
 });
 
@@ -80,16 +96,24 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
     scope.post("/sources", async (request, reply) => {
       const body = parseBody(createSourceSchema, request.body, reply);
       if (!body) return reply;
-      const { name, kind, baseUrl, publicUrl, credentials } = body;
+      const { name, kind, baseUrl, publicUrl, watchKinds, credentials } = body;
 
-      if (!getAdapter(kind)) {
+      const adapter = getAdapter(kind);
+      if (!adapter) {
         return reply.code(400).send({ error: `Unknown source kind: ${kind}` });
       }
 
       const credentialsEncrypted = encrypt(JSON.stringify(credentials), getEncryptionKey());
       const [row] = await db
         .insert(sourceConnections)
-        .values({ name, kind, baseUrl, publicUrl: publicUrl || null, credentialsEncrypted })
+        .values({
+          name,
+          kind,
+          baseUrl,
+          publicUrl: publicUrl || null,
+          watchKinds: watchKinds ? storedWatchKinds(adapter, watchKinds) : null,
+          credentialsEncrypted,
+        })
         .returning();
 
       request.log.info({ sourceId: row!.id, kind }, `Added ${kind} source "${name}"`);
@@ -121,7 +145,19 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
     scope.patch<{ Params: IdParams }>("/sources/:id", async (request, reply) => {
       const body = parseBody(updateSourceSchema, request.body, reply);
       if (!body) return reply;
-      const { name, baseUrl, publicUrl, credentials } = body;
+      const { name, baseUrl, publicUrl, watchKinds, credentials } = body;
+
+      let storedKinds: string[] | null | undefined;
+      if (watchKinds !== undefined) {
+        const [existing] = await db
+          .select({ kind: sourceConnections.kind })
+          .from(sourceConnections)
+          .where(eq(sourceConnections.id, request.params.id));
+        if (!existing) return reply.code(404).send({ error: "Not found" });
+        const adapter = getAdapter(existing.kind);
+        if (!adapter) return reply.code(400).send({ error: `Unknown source kind: ${existing.kind}` });
+        storedKinds = storedWatchKinds(adapter, watchKinds);
+      }
 
       const [row] = await db
         .update(sourceConnections)
@@ -129,6 +165,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
           ...(name !== undefined && { name }),
           ...(baseUrl !== undefined && { baseUrl }),
           ...(publicUrl !== undefined && { publicUrl: publicUrl || null }),
+          ...(storedKinds !== undefined && { watchKinds: storedKinds }),
           ...(credentials !== undefined && {
             credentialsEncrypted: encrypt(JSON.stringify(credentials), getEncryptionKey()),
           }),

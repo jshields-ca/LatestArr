@@ -54,3 +54,31 @@ export function toggledFilter(source: LinkedSourceKinds, group: KindGroup): stri
   const defaults = source.mediaKinds.filter((kind) => source.defaultMediaKinds.includes(kind));
   return next.length === defaults.length && next.every((kind, i) => kind === defaults[i]) ? null : next;
 }
+
+// "Where to watch" (#540): which sections show a source's button, set on
+// the source for every newsletter. null means all of its kinds.
+
+export function isWatchGroupOn(watchKinds: string[] | null, group: KindGroup): boolean {
+  return watchKinds === null || group.kinds.some((kind) => watchKinds.includes(kind));
+}
+
+/** The choice after turning one group on or off, in the source's own
+ * order. Null when every kind is on again, so the source goes back to
+ * showing its button everywhere, including under kinds it gains later. */
+export function toggledWatchKinds(mediaKinds: string[], watchKinds: string[] | null, group: KindGroup): string[] | null {
+  const chosen = new Set(watchKinds ?? mediaKinds);
+  const on = isWatchGroupOn(watchKinds, group);
+  for (const kind of group.kinds) {
+    if (on) chosen.delete(kind);
+    else chosen.add(kind);
+  }
+  const next = mediaKinds.filter((kind) => chosen.has(kind));
+  return next.length === mediaKinds.length ? null : next;
+}
+
+/** "Movies, TV", for a source whose choice leaves something out. */
+export function watchSummary(mediaKinds: string[], watchKinds: string[] | null): string | null {
+  if (watchKinds === null) return null;
+  const on = kindGroupsOf(mediaKinds).filter((group) => isWatchGroupOn(watchKinds, group));
+  return on.length === 0 ? "none" : on.map((group) => group.label).join(", ");
+}

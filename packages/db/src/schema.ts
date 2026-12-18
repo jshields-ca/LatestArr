@@ -107,6 +107,11 @@ export const sourceConnections = sqliteTable("source_connections", {
   // "browse the library" fallback) falls back to baseUrl when this is
   // unset, so existing source connections are unaffected.
   publicUrl: text("public_url"),
+  // Which sections show this source's "Where to watch" button, by content
+  // kind (#540): Jellyfin can be turned off under Books when the books live
+  // in BookOrbit. Null means every kind the newsletter reads from it, as
+  // before. Applies to every newsletter; doesn't change what's read.
+  watchKinds: text("watch_kinds", { mode: "json" }).$type<string[]>(),
   credentialsEncrypted: text("credentials_encrypted").notNull(),
   config: text("config", { mode: "json" }).$type<Record<string, unknown>>(),
   status: text("status", { enum: ["ok", "error", "unconfigured"] })

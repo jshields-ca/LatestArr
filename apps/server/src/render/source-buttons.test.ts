@@ -39,6 +39,48 @@ describe("buildSourceButtons", () => {
     expect(labels).toMatchObject(["Watch on Home Plex", "Watch on Cabin Plex", "Watch on Jellyfin"]);
   });
 
+  it("shows a button only under the kinds its Where to watch choice keeps (#540)", () => {
+    expect(
+      buildSourceButtons([
+        {
+          kind: "jellyfin",
+          name: "Jellyfin",
+          publicUrl: "https://jf.example.com",
+          kinds: [...video, "book", "audiobook"],
+          watchKinds: [...video],
+        },
+        { kind: "bookorbit", name: "Books", publicUrl: "https://books.example.com", kinds: ["book", "audiobook"] },
+      ]),
+    ).toMatchObject([
+      { label: "Watch on Jellyfin", kinds: video },
+      { label: "Read on BookOrbit", kinds: ["book", "audiobook"] },
+    ]);
+  });
+
+  it("treats no choice as every kind, as before", () => {
+    const [button] = buildSourceButtons([
+      { kind: "jellyfin", name: "Jellyfin", publicUrl: "https://jf.example.com", kinds: ["movie", "book"], watchKinds: null },
+    ]);
+    expect(button!.kinds).toEqual(["movie", "book"]);
+  });
+
+  it("drops the button of a source whose choice leaves out everything it has", () => {
+    expect(
+      buildSourceButtons([
+        { kind: "jellyfin", name: "Jellyfin", publicUrl: "https://jf.example.com", kinds: ["book"], watchKinds: ["movie"] },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("merges sources sharing a public URL under every kind either one keeps", () => {
+    expect(
+      buildSourceButtons([
+        { kind: "plex", name: "Plex", publicUrl: "https://plex.example.com", kinds: [...video, "album"], watchKinds: ["movie"] },
+        { kind: "tautulli", name: "Tautulli", publicUrl: "https://plex.example.com", kinds: video, watchKinds: ["tv_episode"] },
+      ]),
+    ).toMatchObject([{ url: "https://plex.example.com", kinds: ["movie", "tv_episode"] }]);
+  });
+
   it("falls back to the source's name for an unknown kind", () => {
     expect(buildSourceButtons([{ kind: "other", name: "My server", publicUrl: "https://x.example.com", kinds: [] }])[0]!.label).toBe(
       "Open My server",

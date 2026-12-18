@@ -107,7 +107,12 @@ export function registerTemplateRoutes(app: FastifyInstance, db: Db): void {
       }
       if (!newsletterId) {
         const sources = await db
-          .select({ kind: sourceConnections.kind, name: sourceConnections.name, publicUrl: sourceConnections.publicUrl })
+          .select({
+            kind: sourceConnections.kind,
+            name: sourceConnections.name,
+            publicUrl: sourceConnections.publicUrl,
+            watchKinds: sourceConnections.watchKinds,
+          })
           .from(sourceConnections);
         const logo = await resolveLogo(db, settings, { fetchUrls: false, log: request.log });
         const html = await renderDesignSample(
