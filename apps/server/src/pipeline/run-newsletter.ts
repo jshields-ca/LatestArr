@@ -361,6 +361,7 @@ function buildNewsletterSourceButtons(linkedSources: LinkedSource[]): SourceButt
       name: source.name,
       publicUrl: source.publicUrl,
       kinds: mediaKindsFor(adapter.capabilities, link.mediaTypeFilter),
+      watchKinds: source.watchKinds,
     })),
   );
 }

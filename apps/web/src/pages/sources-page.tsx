@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import {
   Activity,
   BookOpen,
+  Check,
   Clapperboard,
   ExternalLink,
   Gamepad2,
@@ -47,7 +48,9 @@ import {
   updateSource,
   type SourceConnection,
 } from "@/lib/api";
+import { isWatchGroupOn, kindGroupsOf, toggledWatchKinds, watchSummary } from "@/lib/source-kinds";
 import { guardClose, saveShortcutRef, useUnsavedChanges } from "@/lib/unsaved-changes";
+import { cn } from "@/lib/utils";
 
 // Where testers of a source not yet confirmed on a real server report back:
 // a bug report when something's wrong, Discussions when it works. Matches
@@ -264,6 +267,60 @@ function PublicUrlHint({ id, kind }: { id: string; kind: string }) {
   );
 }
 
+// "Where to watch" (#540): which sections show this source's button, for
+// every newsletter. Only for a source with more than one kind of content,
+// and only does something once it has a Public URL.
+function WatchKindsField({
+  source,
+  watchKinds,
+  onChange,
+  hasPublicUrl,
+  disabled,
+}: {
+  source: SourceConnection;
+  watchKinds: string[] | null;
+  onChange: (next: string[] | null) => void;
+  hasPublicUrl: boolean;
+  disabled: boolean;
+}) {
+  const mediaKinds = source.mediaKinds ?? [];
+  const groups = kindGroupsOf(mediaKinds);
+  if (groups.length < 2) return null;
+  const hintId = `edit-source-watch-hint-${source.id}`;
+  return (
+    <fieldset className="flex flex-col gap-1.5" aria-describedby={hintId}>
+      <legend className="mb-1.5 text-sm font-medium leading-none">Where to watch</legend>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {groups.map((group) => {
+          const on = isWatchGroupOn(watchKinds, group);
+          return (
+            <button
+              key={group.label}
+              type="button"
+              aria-pressed={on}
+              disabled={disabled || !hasPublicUrl}
+              onClick={() => onChange(toggledWatchKinds(mediaKinds, watchKinds, group))}
+              className={cn(
+                "inline-flex min-h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+                on ? "border-primary bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {on ? <Check className="size-3" aria-hidden="true" /> : null}
+              {group.label}
+            </button>
+          );
+        })}
+      </div>
+      <p id={hintId} className="text-xs text-muted-foreground">
+        {hasPublicUrl
+          ? "The sections that show this source's Where to watch button, in every newsletter. Turn one off when those items live on another server. It doesn't change what newsletters read from this source."
+          : "Add a Public URL to show a Where to watch button for this source."}
+      </p>
+    </fieldset>
+  );
+}
+
 function StatusBadge({ status }: { status: SourceConnection["status"] }) {
   if (status === "ok") return <Badge variant="success" dot>Connected</Badge>;
   if (status === "error") return <Badge variant="destructive">Error</Badge>;
@@ -469,11 +526,13 @@ function EditSourceDialog({
   const [name, setName] = useState(source.name);
   const [baseUrl, setBaseUrl] = useState(source.baseUrl);
   const [publicUrl, setPublicUrl] = useState(source.publicUrl ?? "");
+  const [watchKinds, setWatchKinds] = useState<string[] | null>(source.watchKinds ?? null);
   const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const config = KIND_CONFIG[source.kind] ?? FALLBACK_CONFIG;
+  const watchKindsChanged = JSON.stringify(watchKinds) !== JSON.stringify(source.watchKinds ?? null);
 
   function openWithCurrentValues(next: boolean) {
     setOpen(next);
@@ -481,6 +540,7 @@ function EditSourceDialog({
       setName(source.name);
       setBaseUrl(source.baseUrl);
       setPublicUrl(source.publicUrl ?? "");
+      setWatchKinds(source.watchKinds ?? null);
       setCredentialValues({});
       setError(null);
     }
@@ -505,6 +565,7 @@ function EditSourceDialog({
         name,
         baseUrl,
         publicUrl: publicUrl.trim(),
+        ...(watchKindsChanged && { watchKinds }),
         ...(filledCount > 0 && { credentials: credentialValues }),
       });
       onSaved(updated);
@@ -520,6 +581,7 @@ function EditSourceDialog({
   const dirty = name !== source.name ||
     baseUrl !== source.baseUrl ||
     publicUrl !== (source.publicUrl ?? "") ||
+    watchKindsChanged ||
     Object.values(credentialValues).some(Boolean);
   useUnsavedChanges(open && dirty);
 
@@ -572,6 +634,13 @@ function EditSourceDialog({
             />
             <PublicUrlHint id={`edit-source-public-url-hint-${source.id}`} kind={source.kind} />
           </div>
+          <WatchKindsField
+            source={source}
+            watchKinds={watchKinds}
+            onChange={setWatchKinds}
+            hasPublicUrl={publicUrl.trim() !== ""}
+            disabled={submitting}
+          />
           {config.fields.map((field) => (
             <div className="flex flex-col gap-1.5" key={field.key}>
               <Label htmlFor={`edit-source-field-${field.key}`}>{field.label} (leave blank to keep current)</Label>
@@ -685,6 +754,11 @@ function SourceRow({
       secondary={
         <>
           <p className="truncate text-sm text-muted-foreground">{source.baseUrl}</p>
+          {source.publicUrl && watchSummary(source.mediaKinds, source.watchKinds ?? null) ? (
+            <p className="text-sm text-muted-foreground">
+              Where to watch: {watchSummary(source.mediaKinds, source.watchKinds ?? null)}
+            </p>
+          ) : null}
           {state.testResult ? <p className="text-sm text-muted-foreground">{state.testResult}</p> : null}
         </>
       }

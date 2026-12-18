@@ -243,6 +243,9 @@ export interface SourceConnection {
   defaultMediaKinds: string[];
   /** Whether a newsletter can read only some of its libraries (#483). */
   libraryChoice: boolean;
+  /** The kinds whose sections show its "Where to watch" button (#540);
+   * null means all of them. */
+  watchKinds: string[] | null;
 }
 
 export interface SourceLibrary {
@@ -281,7 +284,13 @@ export function createSource(input: CreateSourceInput): Promise<{ source: Source
 
 export function updateSource(
   id: string,
-  input: { name?: string; baseUrl?: string; publicUrl?: string; credentials?: Record<string, string> },
+  input: {
+    name?: string;
+    baseUrl?: string;
+    publicUrl?: string;
+    watchKinds?: string[] | null;
+    credentials?: Record<string, string>;
+  },
 ): Promise<{ source: SourceConnection }> {
   return apiFetch<{ source: SourceConnection }>(`/sources/${id}`, {
     method: "PATCH",

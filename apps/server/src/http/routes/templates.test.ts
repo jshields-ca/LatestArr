@@ -224,6 +224,28 @@ describe("designs", () => {
     expect(body.html).toContain("display:inline-block;width:50%");
   });
 
+  // #540: a source's Where to watch choice applies to the editor's sample too.
+  it("leaves a source's button out of the sections its Where to watch choice turns off", async () => {
+    await db.insert(sourceConnections).values([
+      {
+        name: "Jellyfin",
+        kind: "jellyfin",
+        baseUrl: "http://jf.local",
+        publicUrl: "https://jf.example.com",
+        watchKinds: ["movie", "tv_episode", "tv_season"],
+        credentialsEncrypted: "x",
+      },
+      { name: "Books", kind: "bookorbit", baseUrl: "http://bookorbit.local", publicUrl: "https://books.example.com", credentialsEncrypted: "x" },
+    ]);
+    const settings = { sections: { groupByType: true }, content: { sourceButtons: { placement: "sections" } } };
+    const html = (await app.inject(authed({ method: "POST", url: "/api/templates/preview", payload: { settings } }))).json()
+      .html as string;
+    expect(html).toContain("Watch on Jellyfin");
+    expect(html).toContain("Read on BookOrbit");
+    expect(html).not.toContain("Read on Jellyfin");
+    expect(html).not.toContain("Listen on Jellyfin");
+  });
+
   // #291: the sample always said "Read on BookLore", whatever was connected.
   it("labels the sample's source buttons after the connected sources", async () => {
     const neutral = await app.inject(
