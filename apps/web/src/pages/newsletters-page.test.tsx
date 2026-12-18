@@ -89,6 +89,7 @@ const primarySmtpProfile = {
   hasAuth: true,
   defaultFromName: "LatestArr",
   defaultFromEmail: "noreply@example.com",
+  allowAnyFrom: false,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -1161,6 +1162,60 @@ describe("NewslettersPage", () => {
       fromEmail: "films@example.com",
       replyTo: "requests@example.com",
     });
+  });
+
+  it("sets a From address at the email server's domain, and says when another domain won't be accepted (#491)", async () => {
+    const user = userEvent.setup();
+    const withServer = { ...weeklyDigest, smtpProfileId: "smtp1" };
+    mockRoutes(
+      baseRoutes({
+        "/api/newsletters": jsonResponse(200, { newsletters: [withServer] }),
+        "/api/smtp-profiles": jsonResponse(200, { smtpProfiles: [primarySmtpProfile] }),
+        "/api/newsletters/n1": jsonResponse(200, { newsletter: withServer, sources: [], recipientGroups: [] }),
+        "/api/newsletters/n1/send-runs": jsonResponse(200, { sendRuns: [] }),
+      }),
+    );
+    renderPage();
+    await screen.findByText("Weekly digest");
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+
+    const delivery = await screen.findByRole("group", { name: "Delivery" });
+    const fromEmail = within(delivery).getByLabelText("From address (optional)");
+    expect(fromEmail).toHaveAttribute("placeholder", "noreply@example.com");
+
+    await user.type(fromEmail, "films@elsewhere.example");
+    expect(fromEmail).toHaveAttribute("aria-invalid", "true");
+    expect(within(delivery).getByText(/Primary only sends from addresses at example.com/)).toBeInTheDocument();
+
+    await user.clear(fromEmail);
+    await user.type(fromEmail, "films@example.com");
+    expect(fromEmail).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(lastPatch()).toBeDefined());
+    const [, init] = lastPatch()!;
+    expect(JSON.parse((init as RequestInit).body as string).senderIdentity).toEqual({ fromEmail: "films@example.com" });
+  });
+
+  it("keeps a From address saved at another domain, with a deliverability warning (#491)", async () => {
+    const user = userEvent.setup();
+    const legacy = { ...weeklyDigest, smtpProfileId: "smtp1", senderIdentity: { fromEmail: "films@elsewhere.example" } };
+    mockRoutes(
+      baseRoutes({
+        "/api/newsletters": jsonResponse(200, { newsletters: [legacy] }),
+        "/api/smtp-profiles": jsonResponse(200, { smtpProfiles: [primarySmtpProfile] }),
+        "/api/newsletters/n1": jsonResponse(200, { newsletter: legacy, sources: [], recipientGroups: [] }),
+        "/api/newsletters/n1/send-runs": jsonResponse(200, { sendRuns: [] }),
+      }),
+    );
+    renderPage();
+    await screen.findByText("Weekly digest");
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+
+    const delivery = await screen.findByRole("group", { name: "Delivery" });
+    expect(within(delivery).getByLabelText("From address (optional)")).toHaveValue("films@elsewhere.example");
+    expect(within(delivery).getByText(/fails SPF, DKIM and DMARC checks/)).toBeInTheDocument();
+    expect(within(delivery).getByLabelText("From address (optional)")).not.toHaveAttribute("aria-invalid");
   });
 
   it("offers From name and Reply-to when creating a newsletter, with the email server's defaults as placeholders", async () => {

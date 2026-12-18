@@ -418,3 +418,107 @@ describe("newsletters list summary (#512)", () => {
     expect(byName.Idle).toEqual({ sourceCount: 0, recipientCount: 0, nextSendAt: null, lastRun: null });
   });
 });
+
+describe("a newsletter's From address (#491)", () => {
+  async function createServer(overrides: Record<string, unknown> = {}) {
+    const response = await app.inject(
+      authed({
+        method: "POST",
+        url: "/api/smtp-profiles",
+        payload: {
+          name: "Primary",
+          host: "smtp.example.com",
+          port: 587,
+          defaultFromName: "LatestArr",
+          defaultFromEmail: "noreply@example.com",
+          ...overrides,
+        },
+      }),
+    );
+    return response.json().smtpProfile as { id: string; allowAnyFrom: boolean };
+  }
+
+  async function signInAsEditor(): Promise<string> {
+    await app.inject(
+      authed({
+        method: "POST",
+        url: "/api/users",
+        payload: { email: "ed@example.com", displayName: "Ed", password: "temporary-password-1", role: "editor" },
+      }),
+    );
+    const cookie = extractSessionCookie(
+      await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "ed@example.com", password: "temporary-password-1" } }),
+    );
+    await app.inject({
+      method: "PATCH",
+      url: "/api/auth/me",
+      cookies: { latestarr_session: cookie },
+      payload: { currentPassword: "temporary-password-1", newPassword: "eds-own-password" },
+    });
+    return cookie;
+  }
+
+  const create = (smtpProfileId: string, fromEmail: string) =>
+    app.inject(
+      authed({
+        method: "POST",
+        url: "/api/newsletters",
+        payload: { name: "Weekly", scheduleCron: "0 9 * * 1", smtpProfileId, senderIdentity: { fromEmail } },
+      }),
+    );
+
+  it("takes an address at the email server's domain, and refuses another domain unless the server allows any", async () => {
+    const server = await createServer();
+    expect(server.allowAnyFrom).toBe(false);
+
+    const same = await create(server.id, "Films@Example.com");
+    expect(same.statusCode).toBe(201);
+
+    const other = await create(server.id, "films@elsewhere.example");
+    expect(other.statusCode).toBe(400);
+    expect(other.json().error).toMatch(/Use an address at example.com/);
+    expect(other.json().error).toMatch(/Allow any From address/);
+
+    const open = await app.inject(
+      authed({ method: "PATCH", url: `/api/smtp-profiles/${server.id}`, payload: { allowAnyFrom: true } }),
+    );
+    expect(open.json().smtpProfile.allowAnyFrom).toBe(true);
+    expect((await create(server.id, "films@elsewhere.example")).statusCode).toBe(201);
+  });
+
+  it("needs an email server to check against", async () => {
+    const response = await app.inject(
+      authed({
+        method: "POST",
+        url: "/api/newsletters",
+        payload: { name: "Weekly", scheduleCron: "0 9 * * 1", senderIdentity: { fromEmail: "films@example.com" } },
+      }),
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toMatch(/Choose an email server/);
+  });
+
+  it("is for admins to change, but editors can still save the rest and clear it", async () => {
+    const server = await createServer({ allowAnyFrom: true });
+    // Saved before the rule, at another domain: it keeps sending.
+    const id = (await create(server.id, "films@elsewhere.example")).json().newsletter.id as string;
+    const editor = await signInAsEditor();
+    const asEditor = (payload: Record<string, unknown>) =>
+      app.inject({ method: "PATCH", url: `/api/newsletters/${id}`, cookies: { latestarr_session: editor }, payload });
+
+    const change = await asEditor({ senderIdentity: { fromEmail: "news@example.com" } });
+    expect(change.statusCode).toBe(403);
+    expect(change.json().error).toMatch(/Only admins/);
+
+    // Unchanged, alongside other edits: fine, even though another domain.
+    await app.inject(authed({ method: "PATCH", url: `/api/smtp-profiles/${server.id}`, payload: { allowAnyFrom: false } }));
+    const keep = await asEditor({ name: "Renamed", senderIdentity: { fromName: "Films", fromEmail: "films@elsewhere.example" } });
+    expect(keep.statusCode).toBe(200);
+    expect(keep.json().newsletter.senderIdentity).toEqual({ fromName: "Films", fromEmail: "films@elsewhere.example" });
+
+    // Back to the email server's own address.
+    const cleared = await asEditor({ senderIdentity: { fromName: "Films" } });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().newsletter.senderIdentity).toEqual({ fromName: "Films" });
+  });
+});

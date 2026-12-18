@@ -28,6 +28,7 @@ const createSmtpProfileSchema = z.object({
   password: z.string().min(1).optional(),
   defaultFromName: z.string().trim().min(1, "defaultFromName is required"),
   defaultFromEmail: z.email("defaultFromEmail must be a valid email"),
+  allowAnyFrom: z.boolean().optional(),
 });
 
 const updateSmtpProfileSchema = z.object({
@@ -39,6 +40,7 @@ const updateSmtpProfileSchema = z.object({
   password: z.string().min(1).optional(),
   defaultFromName: z.string().trim().min(1).optional(),
   defaultFromEmail: z.email().optional(),
+  allowAnyFrom: z.boolean().optional(),
 });
 
 const sendTestSchema = z.object({
@@ -56,7 +58,7 @@ export function registerSmtpProfileRoutes(app: FastifyInstance, db: Db): void {
     scope.post("/smtp-profiles", async (request, reply) => {
       const body = parseBody(createSmtpProfileSchema, request.body, reply);
       if (!body) return reply;
-      const { name, host, port, secure, username, password, defaultFromName, defaultFromEmail } =
+      const { name, host, port, secure, username, password, defaultFromName, defaultFromEmail, allowAnyFrom } =
         body;
 
       const key = getEncryptionKey();
@@ -71,6 +73,7 @@ export function registerSmtpProfileRoutes(app: FastifyInstance, db: Db): void {
           authPassEncrypted: password ? encrypt(password, key) : null,
           defaultFromName,
           defaultFromEmail,
+          allowAnyFrom: allowAnyFrom ?? false,
         })
         .returning();
 
@@ -97,7 +100,7 @@ export function registerSmtpProfileRoutes(app: FastifyInstance, db: Db): void {
     scope.patch<{ Params: IdParams }>("/smtp-profiles/:id", async (request, reply) => {
       const body = parseBody(updateSmtpProfileSchema, request.body, reply);
       if (!body) return reply;
-      const { name, host, port, secure, username, password, defaultFromName, defaultFromEmail } =
+      const { name, host, port, secure, username, password, defaultFromName, defaultFromEmail, allowAnyFrom } =
         body;
       const key = getEncryptionKey();
 
@@ -112,6 +115,7 @@ export function registerSmtpProfileRoutes(app: FastifyInstance, db: Db): void {
           ...(password !== undefined && { authPassEncrypted: encrypt(password, key) }),
           ...(defaultFromName !== undefined && { defaultFromName }),
           ...(defaultFromEmail !== undefined && { defaultFromEmail }),
+          ...(allowAnyFrom !== undefined && { allowAnyFrom }),
         })
         .where(eq(smtpProfiles.id, request.params.id))
         .returning();

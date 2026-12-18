@@ -229,6 +229,11 @@ export const smtpProfiles = sqliteTable("smtp_profiles", {
   authPassEncrypted: text("auth_pass_encrypted"),
   defaultFromName: text("default_from_name").notNull(),
   defaultFromEmail: text("default_from_email").notNull(),
+  // Whether a newsletter may send from an address outside this server's own
+  // domain (the domain of defaultFromEmail) (#491). Off by default: a From
+  // at another domain fails SPF/DKIM alignment, and lets a newsletter pose
+  // as someone else. Some relays (a home Postfix, say) really can.
+  allowAnyFrom: integer("allow_any_from", { mode: "boolean" }).notNull().default(false),
 });
 
 export const newsletters = sqliteTable("newsletters", {

@@ -306,6 +306,7 @@ function EditSmtpProfileDialog({
   const [password, setPassword] = useState("");
   const [defaultFromName, setDefaultFromName] = useState(profile.defaultFromName);
   const [defaultFromEmail, setDefaultFromEmail] = useState(profile.defaultFromEmail);
+  const [allowAnyFrom, setAllowAnyFrom] = useState(profile.allowAnyFrom);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("connection");
@@ -322,6 +323,7 @@ function EditSmtpProfileDialog({
       setPassword("");
       setDefaultFromName(profile.defaultFromName);
       setDefaultFromEmail(profile.defaultFromEmail);
+      setAllowAnyFrom(profile.allowAnyFrom);
       setError(null);
       setActiveTab("connection");
     }
@@ -346,6 +348,7 @@ function EditSmtpProfileDialog({
         password: password || undefined,
         defaultFromName,
         defaultFromEmail,
+        allowAnyFrom,
       });
       onSaved(smtpProfile);
       setOpen(false);
@@ -364,7 +367,8 @@ function EditSmtpProfileDialog({
     username !== "" ||
     password !== "" ||
     defaultFromName !== profile.defaultFromName ||
-    defaultFromEmail !== profile.defaultFromEmail;
+    defaultFromEmail !== profile.defaultFromEmail ||
+    allowAnyFrom !== profile.allowAnyFrom;
   useUnsavedChanges(open && dirty);
 
   return (
@@ -499,6 +503,25 @@ function EditSmtpProfileDialog({
                   value={defaultFromEmail}
                   onChange={(e) => setDefaultFromEmail(e.target.value)}
                   disabled={submitting}
+                />
+              </div>
+              {/* Off by default (#491): a newsletter's own From address has to
+                  be at this server's domain unless this is on. */}
+              <div className="flex items-start justify-between gap-4 border-t border-border pt-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="edit-smtp-allow-any-from">Allow any From address</Label>
+                  <p id="edit-smtp-allow-any-from-hint" className="text-xs text-muted-foreground">
+                    Lets an admin give a newsletter a From address at another domain. Turn it on only if this server is
+                    set up to send for those domains. Otherwise their mail fails SPF, DKIM and DMARC checks, and lands in
+                    spam or is refused.
+                  </p>
+                </div>
+                <Switch
+                  id="edit-smtp-allow-any-from"
+                  checked={allowAnyFrom}
+                  onCheckedChange={setAllowAnyFrom}
+                  disabled={submitting}
+                  aria-describedby="edit-smtp-allow-any-from-hint"
                 />
               </div>
             </TabsContent>

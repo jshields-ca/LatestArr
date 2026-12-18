@@ -41,7 +41,9 @@ The message's `DKIM-Signature` header names the selector (`s=`) and domain (`d=`
 
 ## What LatestArr does for you
 
-- **From name** and **From email** on the email server become each message's `From`. Use an address on the domain you've authenticated. A newsletter can use its own **From name** (in its **Delivery** settings), which changes only the name people see, never the sending address.
+- **From name** and **From email** on the email server become each message's `From`. Use an address on the domain you've authenticated. A newsletter can use its own **From name** (in its **Delivery** settings), which changes only the name people see.
+
+  An admin can also give a newsletter its own **From address**. It has to be at the email server's domain (the domain of its From email), so it stays covered by the same SPF, DKIM and DMARC setup. To use another domain, turn on **Allow any From address** under the email server's **Sender identity**, but only if that server is set up to send for that domain. Otherwise the mail lands in spam or is refused. Many providers, Gmail and Microsoft 365 among them, refuse or rewrite a From they haven't verified. Send a test from the newsletter to check.
 - **One message per recipient,** never one message to the whole list, which spam filters also distrust.
 - **A plain-text version** goes with every HTML email. HTML-only mail scores worse with spam filters.
 
