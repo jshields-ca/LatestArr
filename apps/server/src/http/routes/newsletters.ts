@@ -276,7 +276,10 @@ export function registerNewsletterRoutes(app: FastifyInstance, db: Db, scheduler
           ...(isEnabled !== undefined && { isEnabled }),
           ...(smtpProfileId !== undefined && { smtpProfileId }),
           ...(templateId !== undefined && { templateId }),
-          ...(senderIdentity !== undefined && { senderIdentity }),
+          // Every field cleared (#489) leaves no identity, as on a new newsletter.
+          ...(senderIdentity !== undefined && {
+            senderIdentity: Object.keys(senderIdentity).length > 0 ? senderIdentity : null,
+          }),
           updatedAt: new Date(),
         })
         .where(eq(newsletters.id, request.params.id))
