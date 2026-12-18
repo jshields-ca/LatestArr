@@ -1,5 +1,6 @@
 name: Adapter request
 description: Request support for connecting a new self-hosted service as a content source
+type: Feature
 labels: ["adapter-request", "triage"]
 body:
   - type: markdown
