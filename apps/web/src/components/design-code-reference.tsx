@@ -15,7 +15,7 @@ function Entry({ code, children }: { code: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </div>
   );

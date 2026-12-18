@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, ChevronDown, Clock, ExternalLink, Loader2, Send, TriangleAlert, XCircle } from "lucide-react";
 
 import { useHasRole } from "@/components/auth-provider";
@@ -26,7 +27,7 @@ import {
   type SendRunRecipientResult,
   type SendToRestPlan,
 } from "@/lib/api";
-import { sendRunBadgeLabel, sendRunBadgeVariant } from "@/lib/send-run";
+import { explainSendError, sendRunBadgeLabel, sendRunBadgeVariant } from "@/lib/send-run";
 import { cn } from "@/lib/utils";
 
 // A run this list can render optionally carries the owning newsletter's
@@ -89,6 +90,57 @@ function recipientStatusVariant(
     case "skipped_unsubscribed":
       return "neutral";
   }
+}
+
+// The one reason every failed recipient shares, or null when they failed
+// for different reasons (or none failed). A server that refuses the
+// connection fails everyone the same way, and saying it once beats
+// repeating it under each name.
+export function sharedFailureReason(recipients: SendRunRecipientResult[]): string | null {
+  const errors = recipients.filter((r) => r.status === "failed" || r.status === "bounced").map((r) => r.error);
+  if (errors.length < 2 || errors.some((error) => !error)) return null;
+  return errors.every((error) => error === errors[0]) ? errors[0] : null;
+}
+
+// Why a send didn't reach someone (#512): what it usually means, in plain
+// words, then the mail server's own message, which is what to search for
+// or quote when asking for help.
+function FailureReason({ error }: { error: string }) {
+  const explanation = explainSendError(error);
+  return (
+    <span className="flex flex-col gap-0.5 text-sm">
+      {explanation ? <span className="text-destructive">{explanation}</span> : null}
+      <span className={cn("break-words", explanation ? "text-xs text-muted-foreground" : "text-destructive")}>
+        {explanation ? <>The server said: {error}</> : error}
+      </span>
+    </span>
+  );
+}
+
+function SharedFailure({ recipients }: { recipients: SendRunRecipientResult[] }) {
+  // Only admins can open Email servers.
+  const isAdmin = useHasRole("admin");
+  const reason = sharedFailureReason(recipients);
+  if (!reason) return null;
+  const failed = recipients.filter((r) => r.status === "failed" || r.status === "bounced").length;
+  const total = recipients.filter((r) => r.status !== "skipped_unsubscribed").length;
+  const explanation = explainSendError(reason);
+  // A refused address is about that person; everything else we explain is
+  // about the email server, so that's where to go next.
+  const aboutServer = explanation !== null && !/refused this address/.test(explanation);
+  return (
+    <div role="alert" className="mb-1 flex flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+      <span className="font-medium">
+        {failed === total ? `All ${failed} failed for the same reason.` : `${failed} of ${total} failed for the same reason.`}
+      </span>
+      <FailureReason error={reason} />
+      {aboutServer && isAdmin ? (
+        <Link to="/smtp" className="w-fit text-tertiary underline-offset-2 hover:underline">
+          Check the email server, then use Test connection
+        </Link>
+      ) : null}
+    </div>
+  );
 }
 
 // "Send to the rest" (#283): sends this send's email to the people it
@@ -229,9 +281,7 @@ function SendRunDetails({ run, onRunsChanged }: { run: SendRun; onRunsChanged?: 
     <div className="flex flex-col gap-3 border-t border-border pt-3">
       {run.itemsSnapshot && run.itemsSnapshot.length > 0 ? (
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Included
-          </span>
+          <span className="text-sm font-medium">Included</span>
           <ul className="flex flex-wrap gap-1.5">
             {run.itemsSnapshot.map((item, index) => (
               <li key={index}>
@@ -244,9 +294,7 @@ function SendRunDetails({ run, onRunsChanged }: { run: SendRun; onRunsChanged?: 
 
       {showRecipients ? (
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Recipients
-          </span>
+          <span className="text-sm font-medium">Recipients</span>
           {error ? (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -259,17 +307,22 @@ function SendRunDetails({ run, onRunsChanged }: { run: SendRun; onRunsChanged?: 
           ) : recipients.length === 0 ? (
             <p className="text-sm text-muted-foreground">No recipients recorded for this send.</p>
           ) : (
-            <ul className="flex flex-col gap-1">
-              {recipients.map((recipient) => (
-                <li
-                  key={recipient.recipientId}
-                  className="flex flex-wrap items-center justify-between gap-2 text-sm"
-                >
-                  <span className="truncate">{recipient.displayName || recipient.email}</span>
-                  <Badge variant={recipientStatusVariant(recipient.status)}>{RECIPIENT_STATUS_LABEL[recipient.status]}</Badge>
-                </li>
-              ))}
-            </ul>
+            <>
+              <SharedFailure recipients={recipients} />
+              <ul className="flex flex-col gap-1">
+                {recipients.map((recipient) => (
+                  <li key={recipient.recipientId} className="flex flex-col gap-0.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="truncate">{recipient.displayName || recipient.email}</span>
+                      <Badge variant={recipientStatusVariant(recipient.status)}>{RECIPIENT_STATUS_LABEL[recipient.status]}</Badge>
+                    </div>
+                    {recipient.error && !sharedFailureReason(recipients) ? (
+                      <FailureReason error={recipient.error} />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
       ) : null}

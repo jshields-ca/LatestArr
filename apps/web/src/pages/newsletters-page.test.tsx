@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmHost } from "@/components/confirm-dialog";
+import { Toaster } from "@/components/ui/toaster";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { MemoryRouter } from "react-router-dom";
@@ -26,6 +27,12 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
+
+// The latest save. A save also reloads the rows' status lines (#512), so
+// it isn't always the very last request.
+function lastPatch() {
+  return fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH").at(-1);
+}
 
 function jsonResponse(status: number, body: unknown) {
   return { status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) };
@@ -385,10 +392,85 @@ describe("NewslettersPage", () => {
     expect(screen.getByRole("switch", { name: "Scheduled" })).toBeChecked();
     await user.click(screen.getByRole("switch"));
 
-    const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    const [, init] = lastPatch() as [string, RequestInit];
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body as string)).toEqual({ isEnabled: false });
     expect(await screen.findByRole("switch", { name: "Paused" })).not.toBeChecked();
+  });
+
+  describe("status line (#512)", () => {
+    const ready = {
+      ...weeklyDigest,
+      smtpProfileId: "s1",
+      summary: {
+        sourceCount: 1,
+        recipientCount: 4,
+        nextSendAt: "2026-12-21T08:00:00.000Z",
+        lastRun: {
+          id: "run1",
+          status: "failed",
+          startedAt: "2026-12-18T08:00:00.000Z",
+          finishedAt: "2026-12-18T08:00:05.000Z",
+          itemCountIncluded: 3,
+          recipientCount: 4,
+        },
+      },
+    };
+
+    it("shows the next send, and the last one, which opens History", async () => {
+      const user = userEvent.setup();
+      mockRoutes(
+        baseRoutes({
+          "/api/newsletters": jsonResponse(200, { newsletters: [ready] }),
+          "/api/newsletters/n1": jsonResponse(200, { newsletter: ready, sources: [], recipientGroups: [] }),
+          "/api/newsletters/n1/send-runs": jsonResponse(200, { sendRuns: [] }),
+        }),
+      );
+      renderPage();
+
+      const next = await screen.findByText(/^Next send/);
+      expect(next.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T08:00:00.000Z");
+      expect(screen.queryByText(/Won't send/)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Last send: Failed/ }));
+      expect(await screen.findByRole("tab", { name: "History", selected: true })).toBeInTheDocument();
+    });
+
+    it("warns when it can't send, in place of the next send", async () => {
+      mockRoutes(
+        baseRoutes({
+          "/api/newsletters": jsonResponse(200, {
+            newsletters: [
+              { ...ready, smtpProfileId: null, summary: { ...ready.summary, recipientCount: 0, lastRun: null } },
+            ],
+          }),
+        }),
+      );
+      renderPage();
+
+      expect(await screen.findByText("Won't send: no email server and no recipients")).toBeInTheDocument();
+      expect(screen.queryByText(/^Next send/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Last send/ })).not.toBeInTheDocument();
+    });
+
+    it("says so when it's scheduled but can't send", async () => {
+      const user = userEvent.setup();
+      const paused = { ...weeklyDigest, isEnabled: false };
+      mockRoutes(baseRoutes({ "/api/newsletters": jsonResponse(200, { newsletters: [paused] }) }));
+      render(
+        <MemoryRouter>
+          <NewslettersPage />
+          <Toaster />
+        </MemoryRouter>,
+      );
+      // Toasts from earlier tests can still be showing, so look for the switch.
+      const toggle = await screen.findByRole("switch", { name: "Paused" });
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { newsletter: { ...paused, isEnabled: true } }));
+      await user.click(toggle);
+      expect(await screen.findByText("Scheduled, but it won't send yet")).toBeInTheDocument();
+      expect(screen.getByText("It has no email server.")).toBeInTheDocument();
+    });
   });
 
   it(
@@ -1147,7 +1229,7 @@ describe("NewslettersPage", () => {
       await waitFor(() => expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument());
       expect(saveButton).toBeDisabled();
 
-      const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      const [, init] = lastPatch() as [string, RequestInit];
       expect(init.method).toBe("PATCH");
       expect(JSON.parse(init.body as string)).toMatchObject({
         name: "Weekly digest",
@@ -1185,7 +1267,7 @@ describe("NewslettersPage", () => {
       await waitFor(() => expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument());
       expect(saveButton).toBeDisabled();
 
-      const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+      const [, init] = lastPatch() as [string, RequestInit];
       expect(JSON.parse(init.body as string)).toMatchObject({ skipWhenEmpty: true });
     },
     150000,

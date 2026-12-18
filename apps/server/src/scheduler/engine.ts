@@ -99,7 +99,7 @@ async function lastSendStartedAt(db: Db, newsletterId: string): Promise<Date | u
 // ran. `paused: true` means this never starts a real timer — it exists
 // only to reuse croner's own cron-field parsing rather than reimplementing
 // it, and is stopped immediately after the one synchronous read.
-function nextScheduledRunAfter(pattern: string, timezone: string, since: Date): Date | null {
+export function nextScheduledRunAfter(pattern: string, timezone: string, since: Date): Date | null {
   const job = new Cron(pattern, { timezone, paused: true });
   const next = job.nextRun(since);
   job.stop();

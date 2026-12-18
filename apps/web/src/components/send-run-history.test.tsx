@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SendRun } from "@/lib/api";
@@ -117,5 +118,62 @@ describe("Send to the rest", () => {
     expect(time).toHaveAttribute("datetime", "2026-10-08T10:00:00.000Z");
     expect(time.getAttribute("title")).toMatch(/2026/);
     expect(time.textContent).not.toMatch(/:dd:dd/);
+  });
+});
+
+describe("why a send failed (#512)", () => {
+  const failedRun: SendRun = { ...run, status: "failed", error: null, canSendToRest: false };
+  const refused = "connect ECONNREFUSED 127.0.0.1:2525";
+
+  function withRecipients(recipients: unknown[]) {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.endsWith("/recipients")) return Promise.resolve(jsonResponse(200, { recipients }));
+      throw new Error(`Unexpected fetch to ${url}`);
+    });
+  }
+
+  it("says a reason everyone shares once, in plain words, with the server's message", async () => {
+    withRecipients([
+      { recipientId: "r1", email: "a@example.com", displayName: "Ann", status: "failed", error: refused },
+      { recipientId: "r2", email: "b@example.com", displayName: "Bea", status: "failed", error: refused },
+      { recipientId: "r3", email: "c@example.com", displayName: null, status: "skipped_unsubscribed", error: null },
+    ]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <main>
+          <SendRunHistoryList runs={[failedRun]} error={null} />
+        </main>
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Show send details" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("All 2 failed for the same reason.");
+    expect(alert).toHaveTextContent(/couldn't connect to the email server/);
+    expect(alert).toHaveTextContent(`The server said: ${refused}`);
+    expect(within(alert).getByRole("link", { name: /Check the email server/ })).toHaveAttribute("href", "/smtp");
+    // Said once, not again under each name.
+    expect(screen.getAllByText(/couldn't connect to the email server/)).toHaveLength(1);
+    expect(await axe(document.body)).toHaveNoViolations();
+  });
+
+  it("shows each person's own reason when they differ", async () => {
+    withRecipients([
+      { recipientId: "r1", email: "a@example.com", displayName: "Ann", status: "sent", error: null },
+      { recipientId: "r2", email: "b@example.com", displayName: "Bea", status: "failed", error: "550 5.1.1 Recipient address rejected" },
+      { recipientId: "r3", email: "c@example.com", displayName: "Cy", status: "failed", error: "Something odd happened" },
+    ]);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <SendRunHistoryList runs={[{ ...failedRun, status: "partial_failure" }]} error={null} />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Show send details" }));
+
+    expect(await screen.findByText("The email server refused this address.")).toBeInTheDocument();
+    expect(screen.getByText("Something odd happened")).toBeInTheDocument();
+    expect(screen.queryByText(/for the same reason/)).not.toBeInTheDocument();
   });
 });

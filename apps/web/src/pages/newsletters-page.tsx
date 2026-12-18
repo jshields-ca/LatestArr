@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Check, Eye, Loader2, Pencil, Plus, RefreshCw, Send, X } from "lucide-react";
+import { Check, Eye, Loader2, Pencil, Plus, RefreshCw, Send, TriangleAlert, X } from "lucide-react";
 
 import { useHasRole, useOptionalAuth } from "@/components/auth-provider";
 import { EmailPreviewFrame, PreviewSchemeToggle, usePreviewScheme } from "@/components/email-preview-frame";
 import { ScheduleField, type ScheduleMode } from "@/components/schedule-field";
 import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
-import { SendRunHistoryList } from "@/components/send-run-history";
+import { DateTime } from "@/components/date-time";
+import { SendRunHistoryList, sendRunIconClass, sendRunStatusIcon } from "@/components/send-run-history";
 import { SourceLibraryPicker } from "@/components/source-library-picker";
 import { SourceLogo } from "@/components/source-logo";
 import { SubjectField } from "@/components/subject-field";
@@ -75,6 +76,8 @@ import {
   simpleScheduleToCron,
   type SimpleSchedule,
 } from "@/lib/schedule";
+import { listProblems, newsletterProblems, readinessWarning } from "@/lib/newsletter-readiness";
+import { sendRunBadgeLabel, sendRunBadgeVariant } from "@/lib/send-run";
 import { subjectProblem } from "@/lib/subject";
 import { confirmDiscard, saveShortcutRef, useSavedSnapshot, useUnsavedChanges } from "@/lib/unsaved-changes";
 
@@ -297,7 +300,7 @@ function AddNewsletterDialog({
                   onChange={(e) => setSmtpProfileId(e.target.value)}
                   disabled={submitting}
                 >
-                  <option value="">None yet</option>
+                  <option value="">None chosen</option>
                   {smtpProfiles.map((profile) => (
                     <option key={profile.id} value={profile.id}>
                       {profile.name}
@@ -901,8 +904,8 @@ function NewsletterDetailsForm({
       {/* Each panel is a named group, so a screen reader says which
           section a field is in ("Schedule, group"). */}
       <div role="group" aria-labelledby={`${idPrefix}-schedule-heading`} className="flex flex-col gap-4 rounded-md border border-border p-3">
-        <SubsectionHeading id={`${idPrefix}-schedule-heading`}>Schedule</SubsectionHeading>
         <ScheduleField
+          heading={<SubsectionHeading id={`${idPrefix}-schedule-heading`}>Schedule</SubsectionHeading>}
           idPrefix={idPrefix}
           mode={scheduleMode}
           onModeChange={setScheduleMode}
@@ -945,7 +948,7 @@ function NewsletterDetailsForm({
                 onChange={(e) => setSmtpProfileId(e.target.value)}
                 disabled={submitting}
               >
-                <option value="">None yet</option>
+                <option value="">None chosen</option>
                 {smtpProfiles.map((profile) => (
                   <option key={profile.id} value={profile.id}>
                     {profile.name}
@@ -1156,6 +1159,52 @@ function NewsletterPreviewDialog({ newsletter }: { newsletter: Newsletter }) {
   );
 }
 
+// Under a newsletter's schedule on its row (#512): what will stop it
+// sending, else when it sends next, and how its last send went, which
+// opens its History. Shown whether or not the row is open, so a newsletter
+// that can't send, or whose last send failed, is seen without looking.
+function NewsletterStatusLine({ newsletter, onShowHistory }: { newsletter: Newsletter; onShowHistory: () => void }) {
+  const warning = readinessWarning(newsletter);
+  const summary = newsletter.summary;
+  const lastRun = summary?.lastRun;
+  const lastVariant = lastRun ? sendRunBadgeVariant(lastRun) : null;
+  const LastIcon = lastVariant ? sendRunStatusIcon(lastVariant) : null;
+  const lastAt = lastRun?.startedAt ?? lastRun?.finishedAt;
+  if (!warning && !summary?.nextSendAt && !lastRun) return null;
+
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {warning ? (
+        <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+          {warning}
+        </span>
+      ) : summary?.nextSendAt ? (
+        <span>
+          Next send <DateTime value={summary.nextSendAt} className="text-foreground" />
+        </span>
+      ) : null}
+      {lastRun && lastVariant && LastIcon ? (
+        <button
+          type="button"
+          onClick={onShowHistory}
+          className="inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Last send:{" "}
+          <LastIcon className={cn("size-3.5 shrink-0", sendRunIconClass(lastVariant))} aria-hidden="true" />
+          <span className="text-foreground">{sendRunBadgeLabel(lastRun)}</span>
+          {lastAt ? (
+            <>
+              {" "}
+              <DateTime value={lastAt} />
+            </>
+          ) : null}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 function NewsletterCard({
   newsletter,
   allSources,
@@ -1164,6 +1213,7 @@ function NewsletterCard({
   smtpProfiles,
   onChanged,
   onDeleted,
+  onSummaryStale,
 }: {
   newsletter: Newsletter;
   allSources: SourceConnection[];
@@ -1172,6 +1222,8 @@ function NewsletterCard({
   smtpProfiles: SmtpProfile[];
   onChanged: (newsletter: Newsletter) => void;
   onDeleted: (id: string) => void;
+  /** Its sources, groups or sends changed, so the row's status line needs reloading. */
+  onSummaryStale: () => void;
 }) {
   // Viewers see everything here read-only; editors and admins can change
   // and send.
@@ -1213,7 +1265,18 @@ function NewsletterCard({
     try {
       const { newsletter: updated } = await updateNewsletter(newsletter.id, { isEnabled: next });
       onChanged(updated);
-      toast({ variant: "success", title: next ? "Newsletter enabled" : "Newsletter disabled" });
+      // Scheduling one that can't send is allowed (it may be set up next),
+      // but it shouldn't look fine when it isn't (#512).
+      const problems = newsletterProblems({ ...updated, summary: newsletter.summary });
+      toast(
+        next && problems.length > 0
+          ? {
+              variant: "destructive",
+              title: "Scheduled, but it won't send yet",
+              description: `It has ${listProblems(problems)}.`,
+            }
+          : { variant: "success", title: next ? "Newsletter enabled" : "Newsletter disabled" },
+      );
     } catch (err) {
       toast({
         variant: "destructive",
@@ -1243,6 +1306,7 @@ function NewsletterCard({
       // row exists now — refresh so it shows up immediately instead of
       // only after a manual page reload (see Fix 6).
       refreshSendRuns();
+      onSummaryStale();
     }
   }
 
@@ -1278,6 +1342,14 @@ function NewsletterCard({
             &middot;
           </span>
           <span className="text-xs text-muted-foreground">{newsletter.lookbackDays}-day lookback</span>
+          <span className="basis-full" aria-hidden="true" />
+          <NewsletterStatusLine
+            newsletter={newsletter}
+            onShowHistory={() => {
+              setExpanded(true);
+              setActiveTab("history");
+            }}
+          />
         </span>
       }
       expand={{
@@ -1416,13 +1488,19 @@ function NewsletterCard({
                           newsletterId={newsletter.id}
                           sources={detail.sources}
                           allSources={allSources}
-                          onChange={(sources) => setDetail((d) => (d ? { ...d, sources } : d))}
+                          onChange={(sources) => {
+                            setDetail((d) => (d ? { ...d, sources } : d));
+                            onSummaryStale();
+                          }}
                         />
                         <LinkedGroups
                           newsletterId={newsletter.id}
                           groups={detail.recipientGroups}
                           allGroups={allGroups}
-                          onChange={(recipientGroups) => setDetail((d) => (d ? { ...d, recipientGroups } : d))}
+                          onChange={(recipientGroups) => {
+                            setDetail((d) => (d ? { ...d, recipientGroups } : d));
+                            onSummaryStale();
+                          }}
                         />
                       </>
                     ) : null}
@@ -1449,6 +1527,19 @@ export function NewslettersPage() {
   const [allGroups, setAllGroups] = useState<RecipientGroup[]>([]);
   const [smtpProfiles, setSmtpProfiles] = useState<SmtpProfile[]>([]);
   const [allTemplates, setAllTemplates] = useState<Template[]>([]);
+
+  // Reloads each row's status line (#512) without touching the
+  // newsletters themselves, which may have unsaved edits open.
+  function refreshSummaries() {
+    listNewsletters()
+      .then(({ newsletters: loaded }) => {
+        const summaries = new Map(loaded.map((n) => [n.id, n.summary]));
+        setNewsletters((prev) => (prev ?? []).map((n) => ({ ...n, summary: summaries.get(n.id) ?? n.summary })));
+      })
+      .catch(() => {
+        // The status lines keep what they last showed.
+      });
+  }
 
   useEffect(() => {
     listNewsletters()
@@ -1526,10 +1617,17 @@ export function NewslettersPage() {
               allGroups={allGroups}
               allTemplates={allTemplates}
               smtpProfiles={smtpProfiles}
-              onChanged={(updated) =>
-                setNewsletters((prev) => (prev ?? []).map((n) => (n.id === updated.id ? updated : n)))
-              }
+              onChanged={(updated) => {
+                // A save returns the newsletter without its summary; keep
+                // the old one until the reload below brings the new one
+                // (a schedule change moves the next send).
+                setNewsletters((prev) =>
+                  (prev ?? []).map((n) => (n.id === updated.id ? { ...updated, summary: n.summary } : n)),
+                );
+                refreshSummaries();
+              }}
               onDeleted={(id) => setNewsletters((prev) => (prev ?? []).filter((n) => n.id !== id))}
+              onSummaryStale={refreshSummaries}
             />
           ))}
         </div>

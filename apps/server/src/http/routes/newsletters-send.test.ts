@@ -8,6 +8,7 @@ import {
   runMigrations,
   sendRunRecipientResults,
   sendRuns,
+  sourceConnections,
   templates,
   type Db,
 } from "@latestarr/db";
@@ -795,6 +796,21 @@ describe("preview and test send", () => {
     expect(body.html).not.toContain("cid:");
     expect(mockSendMail).not.toHaveBeenCalled();
     expect(await db.select().from(sendRuns)).toHaveLength(0);
+  });
+
+  it("marks a source that a preview read as working, so it stops reading as untested (#512)", async () => {
+    const newsletterId = await linkedNewsletter(false);
+    const [before] = await db.select().from(sourceConnections);
+    expect(before!.status).toBe("unconfigured");
+    mockRecentlyAdded();
+
+    const response = await app.inject(authed({ method: "POST", url: `/api/newsletters/${newsletterId}/preview` }));
+
+    expect(response.statusCode).toBe(200);
+    const [after] = await db.select().from(sourceConnections);
+    expect(after!.status).toBe("ok");
+    expect(after!.lastCheckedAt).toBeInstanceOf(Date);
+    expect(after!.lastError).toBeNull();
   });
 
   it("previews without an email server, but 502s with a readable reason when a source is unreachable", async () => {

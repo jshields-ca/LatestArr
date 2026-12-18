@@ -330,6 +330,10 @@ All three are on by default, but nothing is sent until you turn on a destination
 
 ## When a send doesn't reach everyone
 
+**To see why a send failed,** open the newsletter's **History** (or click **Last send** on its row) and choose **Details**. Each person who didn't get it shows the reason, in plain words with the mail server's own message under it. When everyone failed for the same reason, such as an email server that refused the connection, it's said once at the top.
+
+A newsletter row also warns when it **won't send**: no email server, no sources, or nobody active in its recipient groups.
+
 **If LatestArr stops mid-send** (a crash, a restart or an upgrade), it closes that send when it next starts:
 
 - The newsletter's **History** shows who got it. The send is marked partly sent, or failed if nobody got it, and you're alerted.

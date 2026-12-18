@@ -100,6 +100,21 @@ describe("with a staticRoot pointing at a built WebUI", () => {
     expect(response.json()).toEqual({ status: "ok" });
   });
 
+  it("doesn't count the web app's own files toward the rate limit, only the API (#512)", async () => {
+    // Well past the 300-a-minute limit, as a few quick reloads used to be.
+    for (let i = 0; i < 320; i++) {
+      const response = await app.inject({ method: "GET", url: i % 2 ? "/assets/app.js" : "/sources" });
+      expect(response.statusCode).toBe(200);
+    }
+    const api = await app.inject({ method: "GET", url: "/api/version" });
+    expect(api.statusCode).toBe(200);
+    expect(api.headers["x-ratelimit-remaining"]).toBe("299");
+    // Spelled another way, an API route still counts.
+    const encoded = await app.inject({ method: "GET", url: "/%61pi/version" });
+    expect(encoded.statusCode).toBe(200);
+    expect(encoded.headers["x-ratelimit-remaining"]).toBe("298");
+  });
+
   it("does not serve the SPA shell for a non-GET request to an unmatched path", async () => {
     const response = await app.inject({ method: "POST", url: "/some-spa-route" });
     expect(response.statusCode).toBe(404);

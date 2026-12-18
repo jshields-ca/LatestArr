@@ -161,6 +161,8 @@ interface FetchedItems {
    * identity: safe here because every item is a freshly-built object for
    * this one render, never reused or cloned before this map is read. */
   sourceByItem: Map<NewItem, ItemImageSource>;
+  /** Sources that answered (a source that fails throws instead). */
+  readSourceIds?: string[];
 }
 
 // Names the source in the log before the error propagates — the send's own
@@ -247,6 +249,7 @@ async function fetchRecentItemsFromSources(
 ): Promise<FetchedItems> {
   const fetched: FetchedFromSource[] = [];
   const sourceByItem = new Map<NewItem, ItemImageSource>();
+  const readSourceIds: string[] = [];
 
   for (const { link, source, adapter, credentials } of linkedSources) {
     const libraryIds = librariesFor(choices, source);
@@ -277,6 +280,7 @@ async function fetchRecentItemsFromSources(
       );
     }
     for (const item of sourceItems) sourceByItem.set(item, { adapter, config });
+    readSourceIds.push(source.id);
     fetched.push({
       sourceName: source.name,
       serverId: serverIds.get(source.id),
@@ -291,7 +295,22 @@ async function fetchRecentItemsFromSources(
     log.debug(`Left out ${count} item(s) from "${from}" that "${keptFrom}" also returned: both read the same server`);
   }
 
-  return { items, sourceByItem };
+  return { items, sourceByItem, readSourceIds };
+}
+
+// A preview or send that read a source shows it works, so the source stops
+// reading as "Not yet tested" (or as failing) on Sources and the dashboard
+// (#512). Never fails the render it's part of.
+async function markSourcesWorking(db: Db, sourceIds: string[], log: Logger): Promise<void> {
+  if (sourceIds.length === 0) return;
+  try {
+    await db
+      .update(sourceConnections)
+      .set({ status: "ok", lastCheckedAt: new Date(), lastError: null })
+      .where(inArray(sourceConnections.id, sourceIds));
+  } catch (err) {
+    log.debug({ err }, "Couldn't record that the newsletter's sources answered");
+  }
 }
 
 // Only called for a newsletter rendering through a custom compiled template
@@ -433,7 +452,8 @@ async function renderNewsletterContent(
 
   const serverIds = await resolveServerIds(linkedSources, log);
   const choices = resolveLibraryChoices(linkedSources, serverIds, log);
-  const { items, sourceByItem } = await fetchRecentItemsFromSources(linkedSources, since, log, serverIds, choices);
+  const { items, sourceByItem, readSourceIds } = await fetchRecentItemsFromSources(linkedSources, since, log, serverIds, choices);
+  await markSourcesWorking(db, readSourceIds ?? [], log);
   // Real posterUrls are swapped for opaque placeholder tokens *before* any
   // template rendering happens (see embed-images.ts): a section's count/
   // sort/fallback selection can pick only a few items out of the fetched
