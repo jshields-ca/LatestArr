@@ -22,6 +22,26 @@ const config: SourceConnectionConfig = {
   credentials: { token: "tok123" },
 };
 
+// Routes each request by path: the library list, a library's items, and a
+// podcast library's home page shelves.
+function serve(options: {
+  libraries?: { id: string; name: string; mediaType: string }[];
+  items?: Record<string, unknown[]>;
+  shelves?: Record<string, unknown[]>;
+}) {
+  const libraries = options.libraries ?? [{ id: "lib1", name: "Audiobooks", mediaType: "book" }];
+  mockFetch.mockImplementation(async (input: string | URL) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/libraries") return jsonResponse({ libraries });
+    const items = /^\/api\/libraries\/([^/]+)\/items$/.exec(url.pathname);
+    if (items) return jsonResponse({ results: url.searchParams.get("page") === "0" ? (options.items?.[items[1]!] ?? []) : [] });
+    const personalized = /^\/api\/libraries\/([^/]+)\/personalized$/.exec(url.pathname);
+    if (personalized) return jsonResponse(options.shelves?.[personalized[1]!] ?? []);
+    throw new Error(`unexpected ${url}`);
+  });
+}
+const requestedPaths = () => mockFetch.mock.calls.map(([input]) => new URL(String(input)).pathname);
+
 const baseItem = {
   mediaType: "book",
   media: { metadata: { title: "A Book", authorName: "An Author", description: "A description." } },
@@ -42,7 +62,7 @@ describe("testConnection", () => {
 });
 
 describe("listLibraries", () => {
-  it("maps every library to the audiobook kind", async () => {
+  it("maps book libraries to audiobooks and podcast libraries to podcast episodes", async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         libraries: [
@@ -55,7 +75,7 @@ describe("listLibraries", () => {
     const libraries = await audiobookshelfAdapter.listLibraries(config);
     expect(libraries).toEqual([
       { id: "lib1", name: "Audiobooks", kind: "audiobook" },
-      { id: "lib2", name: "Podcasts", kind: "audiobook" },
+      { id: "lib2", name: "Podcasts", kind: "podcast_episode" },
     ]);
   });
 });
@@ -90,31 +110,29 @@ describe("fetchRecentItems", () => {
     expect(items[0]?.subtitle).toBe("An Author");
   });
 
-  it("queries only the given libraryIds without discovering libraries", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        results: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }],
-      }),
-    );
+  it("reads only the given libraryIds, skipping one that's gone", async () => {
+    serve({
+      libraries: [
+        { id: "lib1", name: "Audiobooks", mediaType: "book" },
+        { id: "lib2", name: "More Audiobooks", mediaType: "book" },
+      ],
+      items: { lib1: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }] },
+    });
 
     const items = await audiobookshelfAdapter.fetchRecentItems(config, {
       since: new Date(0),
-      libraryIds: ["lib1"],
+      libraryIds: ["lib1", "gone"],
     });
 
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(requestedPaths()).toEqual(["/api/libraries", "/api/libraries/lib1/items"]);
     expect(items).toHaveLength(1);
   });
 
   it("treats addedAt as milliseconds and filters by the since cutoff", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        results: [
+    serve({ items: { lib1: [
           { ...baseItem, id: "old", addedAt: 1000, updatedAt: 1000 },
           { ...baseItem, id: "new", addedAt: 2000, updatedAt: 2000 },
-        ],
-      }),
-    );
+        ] } });
 
     const items = await audiobookshelfAdapter.fetchRecentItems(config, {
       since: new Date(1500),
@@ -135,15 +153,10 @@ describe("fetchRecentItems", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("labels a book item as Audiobook and a podcast item as Podcast", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        results: [
+  it("labels a book item as Audiobook", async () => {
+    serve({ items: { lib1: [
           { ...baseItem, id: "book1", mediaType: "book", addedAt: 1700000000000, updatedAt: 1700000000000 },
-          { ...baseItem, id: "pod1", mediaType: "podcast", addedAt: 1700000000000, updatedAt: 1700000000000 },
-        ],
-      }),
-    );
+        ] } });
 
     const items = await audiobookshelfAdapter.fetchRecentItems(config, {
       since: new Date(0),
@@ -151,13 +164,10 @@ describe("fetchRecentItems", () => {
     });
 
     expect(items.find((item) => item.externalId === "book1")?.contentLabel).toBe("Audiobook");
-    expect(items.find((item) => item.externalId === "pod1")?.contentLabel).toBe("Podcast");
   });
 
   it("builds an absolute, token-bearing posterUrl when the item has a coverPath", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        results: [
+    serve({ items: { lib1: [
           {
             ...baseItem,
             id: "item1",
@@ -165,9 +175,7 @@ describe("fetchRecentItems", () => {
             addedAt: 1700000000000,
             updatedAt: 1700000000000,
           },
-        ],
-      }),
-    );
+        ] } });
 
     const items = await audiobookshelfAdapter.fetchRecentItems(config, {
       since: new Date(0),
@@ -178,11 +186,7 @@ describe("fetchRecentItems", () => {
   });
 
   it("omits posterUrl when the item has no coverPath", async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        results: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }],
-      }),
-    );
+    serve({ items: { lib1: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }] } });
 
     const items = await audiobookshelfAdapter.fetchRecentItems(config, {
       since: new Date(0),
@@ -194,11 +198,7 @@ describe("fetchRecentItems", () => {
 
   describe("externalUrl", () => {
     it("builds an item web link from baseUrl when no publicUrl is configured", async () => {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({
-          results: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }],
-        }),
-      );
+      serve({ items: { lib1: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }] } });
 
       const items = await audiobookshelfAdapter.fetchRecentItems(config, {
         since: new Date(0),
@@ -209,11 +209,7 @@ describe("fetchRecentItems", () => {
     });
 
     it("builds the item web link from publicUrl instead of baseUrl when configured", async () => {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({
-          results: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }],
-        }),
-      );
+      serve({ items: { lib1: [{ ...baseItem, id: "item1", addedAt: 1700000000000, updatedAt: 1700000000000 }] } });
 
       const publicConfig: SourceConnectionConfig = { ...config, publicUrl: "https://abs.example.com" };
       const items = await audiobookshelfAdapter.fetchRecentItems(publicConfig, {
@@ -223,6 +219,121 @@ describe("fetchRecentItems", () => {
 
       expect(items[0]?.externalUrl).toBe("https://abs.example.com/item/item1");
     });
+  });
+});
+
+// #511: a podcast library's "Newest Episodes" home page shelf, shaped as
+// Audiobookshelf 2.39 builds it (LibraryItem.toOldJSONMinified with the
+// episode's PodcastEpisode.toOldJSON as recentEpisode), trimmed.
+function episodeEntity(show: { id: string; title: string }, episode: { id: string; title: string; addedAt: number }) {
+  return {
+    id: show.id,
+    libraryId: "pods",
+    mediaType: "podcast",
+    media: {
+      id: `podcast-${show.id}`,
+      metadata: { title: show.title, author: "A Host", description: "<p>About the show.</p>" },
+      coverPath: `/metadata/items/${show.id}/cover.jpg`,
+      numEpisodes: 120,
+    },
+    addedAt: 1600000000000,
+    updatedAt: episode.addedAt,
+    recentEpisode: {
+      libraryItemId: show.id,
+      podcastId: `podcast-${show.id}`,
+      id: episode.id,
+      index: 1,
+      season: "",
+      episode: "",
+      episodeType: "full",
+      title: episode.title,
+      subtitle: "Short summary",
+      description: "<p>What happens in it.</p>",
+      pubDate: "Mon, 14 Dec 2026 08:00:00 GMT",
+      publishedAt: episode.addedAt - 3_600_000,
+      addedAt: episode.addedAt,
+      updatedAt: episode.addedAt,
+      audioFile: { duration: 2940.5 },
+    },
+  };
+}
+
+describe("podcast episodes (#511)", () => {
+  const libraries = [
+    { id: "books", name: "Audiobooks", mediaType: "book" },
+    { id: "pods", name: "Podcasts", mediaType: "podcast" },
+  ];
+  const ferry = { id: "show1", title: "Field Notes" };
+  const day = 86_400_000;
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const shelves = {
+    pods: [
+      { id: "continue-listening", entities: [] },
+      {
+        id: "newest-episodes",
+        type: "episode",
+        entities: [
+          episodeEntity(ferry, { id: "ep2", title: "The Night Ferry", addedAt: now - day }),
+          episodeEntity(ferry, { id: "ep1", title: "Lighthouse Keepers", addedAt: now - 3 * day }),
+          episodeEntity(ferry, { id: "ep0", title: "Too Old", addedAt: now - 30 * day }),
+        ],
+      },
+    ],
+  };
+  const since = new Date(now - 7 * day);
+
+  it("supports podcast episodes, off until a newsletter turns them on", () => {
+    expect(audiobookshelfAdapter.capabilities.supportsMediaKinds).toEqual(["audiobook", "podcast_episode"]);
+    expect(audiobookshelfAdapter.capabilities.defaultMediaKinds).toEqual(["audiobook"]);
+  });
+
+  it("reads a podcast library's newest episodes, one item per episode under the podcast's name", async () => {
+    serve({ libraries, shelves });
+    const items = await audiobookshelfAdapter.fetchRecentItems(config, { since, mediaKinds: ["podcast_episode"] });
+
+    expect(requestedPaths()).toEqual(["/api/libraries", "/api/libraries/pods/personalized"]);
+    expect(items.map((item) => item.subtitle)).toEqual(["The Night Ferry", "Lighthouse Keepers"]);
+    expect(items[0]).toMatchObject({
+      id: "ep2",
+      externalId: "ep2",
+      kind: "podcast_episode",
+      title: "Field Notes",
+      overview: "<p>What happens in it.</p>",
+      addedAt: new Date(now - day),
+      releaseDate: new Date(now - day - 3_600_000),
+      durationSeconds: 2941,
+      posterUrl: "http://abs.local:13378/api/items/show1/cover?token=tok123",
+      externalUrl: "http://abs.local:13378/item/show1",
+      seriesUrl: "http://abs.local:13378/item/show1",
+    });
+    expect(items[0]?.contentLabel).toBeUndefined();
+  });
+
+  it("asks for as many episodes as the newsletter's limit", async () => {
+    serve({ libraries, shelves });
+    await audiobookshelfAdapter.fetchRecentItems(config, { since, mediaKinds: ["podcast_episode"], limit: 25 });
+    const shelfCall = mockFetch.mock.calls.map(([input]) => new URL(String(input))).find((url) => url.pathname.endsWith("/personalized"));
+    expect(shelfCall?.searchParams.get("limit")).toBe("25");
+  });
+
+  it("leaves podcast libraries alone when only audiobooks are wanted, as by default", async () => {
+    serve({ libraries, shelves, items: { books: [{ ...baseItem, id: "book1", addedAt: now - day, updatedAt: now - day }] } });
+    const items = await audiobookshelfAdapter.fetchRecentItems(config, { since, mediaKinds: ["audiobook"] });
+
+    expect(requestedPaths()).toEqual(["/api/libraries", "/api/libraries/books/items"]);
+    expect(items.map((item) => item.kind)).toEqual(["audiobook"]);
+  });
+
+  it("reads both when both are wanted", async () => {
+    serve({ libraries, shelves, items: { books: [{ ...baseItem, id: "book1", addedAt: now - day, updatedAt: now - day }] } });
+    const items = await audiobookshelfAdapter.fetchRecentItems(config, { since, mediaKinds: ["audiobook", "podcast_episode"] });
+    expect(items.map((item) => item.kind).sort()).toEqual(["audiobook", "podcast_episode", "podcast_episode"]);
+  });
+
+  it("reads nothing from a podcast library with no new episodes shelf", async () => {
+    serve({ libraries, shelves: { pods: [{ id: "continue-listening", entities: [] }] } });
+    const items = await audiobookshelfAdapter.fetchRecentItems(config, { since, mediaKinds: ["podcast_episode"] });
+    expect(items).toEqual([]);
   });
 });
 

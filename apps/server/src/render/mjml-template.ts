@@ -26,7 +26,8 @@ interface RenderableItem {
    * "Ebook" vs "Comic", or "Audiobook" vs "Podcast") takes priority when
    * present; otherwise this falls back to a label for item.kind itself
    * (see KIND_LABELS below), so every item gets some badge — Movie, TV
-   * Episode, TV Season, Game, Book, Audiobook, or Album. Always set. */
+   * Episode, TV Season, Game, Book, Audiobook, Album, or Podcast Episode.
+   * Always set. */
   contentLabel: string;
   genres?: string;
   rating?: string;
@@ -313,23 +314,27 @@ function inEpisodeOrder(series: RenderableItem[]): RenderableItem[] {
 // episode's link when the source gives neither.
 // Rows keep the order of each series' first appearance; the episodes in a
 // row are listed in season and episode order.
+// A podcast's new episodes (#511) fold the same way, by the podcast's name.
+const EPISODE_KINDS: ReadonlySet<string> = new Set(["tv_episode", "podcast_episode"]);
+
 function groupEpisodes(items: RenderableItem[]): RenderableItem[] {
+  const seriesKey = (item: RenderableItem) => `${item.kind}\u0000${item.title}`;
   const bySeries = new Map<string, RenderableItem[]>();
   for (const item of items) {
-    if (item.kind !== "tv_episode") continue;
-    bySeries.set(item.title, [...(bySeries.get(item.title) ?? []), item]);
+    if (!EPISODE_KINDS.has(item.kind)) continue;
+    bySeries.set(seriesKey(item), [...(bySeries.get(seriesKey(item)) ?? []), item]);
   }
   const rows: RenderableItem[] = [];
   const done = new Set<string>();
   for (const item of items) {
-    const all = item.kind === "tv_episode" ? bySeries.get(item.title) : undefined;
+    const all = EPISODE_KINDS.has(item.kind) ? bySeries.get(seriesKey(item)) : undefined;
     const series = all && withoutRepeats(all);
     if (!series || series.length < 2) {
       rows.push(item);
       continue;
     }
-    if (done.has(item.title)) continue;
-    done.add(item.title);
+    if (done.has(seriesKey(item))) continue;
+    done.add(seriesKey(item));
     const seasons = new Set(series.map((episode) => episode.seasonUrl));
     const shared = seasons.size === 1 ? item.seasonUrl : undefined;
     rows.push({
@@ -454,8 +459,15 @@ Handlebars.registerHelper("moreFor", function moreFor(
   const labels = this.countLabels ?? DEFAULT_WORDING.countLabels;
   const kinds = new Set(left.map((item) => item.kind));
   const tvOnly = [...kinds].every((kind) => kind === "tv_episode" || kind === "tv_season");
+  const podcastsOnly = [...kinds].every((kind) => kind === "podcast_episode");
   const [one, many]: [string, string] | [undefined, undefined] =
-    grouped && tvOnly ? ["show", "shows"] : kinds.size === 1 ? (labels[[...kinds][0] as NewItem["kind"]] ?? [undefined, undefined]) : [undefined, undefined];
+    grouped && tvOnly
+      ? ["show", "shows"]
+      : grouped && podcastsOnly
+        ? ["podcast", "podcasts"]
+        : kinds.size === 1
+          ? (labels[[...kinds][0] as NewItem["kind"]] ?? [undefined, undefined])
+          : [undefined, undefined];
   const noun = left.length === 1 ? one : many;
   return options.fn({
     count: left.length,

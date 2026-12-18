@@ -46,7 +46,7 @@
 | [BookLore](https://github.com/booklore-app/booklore) | Books | OPDS | 🧪 Needs testers |
 | [BookOrbit](https://github.com/bookorbit/bookorbit) | Books, audiobooks | OPDS | ✅ Working |
 | [Grimmory](https://github.com/grimmory-tools/grimmory) | Books | OPDS | ✅ Working |
-| [Audiobookshelf](https://www.audiobookshelf.org/) | Audiobooks, podcasts | Audiobookshelf API | ✅ Working |
+| [Audiobookshelf](https://www.audiobookshelf.org/) | Audiobooks, podcast episodes | Audiobookshelf API | ✅ Working |
 | [RomM](https://github.com/rommapp/romm) | Games | RomM API | ✅ Working |
 | Kavita, Komga, Calibre-Web, Immich, ... | Various | | Under consideration: [request one](https://github.com/jshields-ca/LatestArr/issues/new?template=adapter_request.yml) |
 

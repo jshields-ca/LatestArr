@@ -708,6 +708,19 @@ describe("the summary, grouping, and section helpers", () => {
     ]);
   });
 
+  it("folds a podcast's new episodes into one row, apart from a TV show of the same name (#511)", async () => {
+    const podcastEpisode = (n: number) =>
+      item({ id: `p${n}`, title: "The Daily Show", kind: "podcast_episode", subtitle: `Bonus ${n}` });
+    const html = await render(
+      `{{#mediaList groupEpisodes="true"}}<mj-text>@@{{kind}}|{{episodeCount}}|{{#each episodes}}{{subtitle}};{{/each}}@@</mj-text>{{/mediaList}}`,
+      [podcastEpisode(2), episode(1), podcastEpisode(1), episode(2)],
+    );
+    expect([...html.matchAll(/@@([^@]*)@@/g)].map((m) => m[1])).toEqual([
+      "podcast_episode|2|Bonus 2;Bonus 1;",
+      "tv_episode|2|S31E101 - Guest 1;S31E102 - Guest 2;",
+    ]);
+  });
+
   it("lists a folded row's episodes in season and episode order, whatever order they arrive in", async () => {
     const numbered = (season: number, n: number) =>
       item({ id: `s${season}e${n}`, title: "Severance", kind: "tv_episode", subtitle: `S0${season}E0${n} - Part ${n}` });

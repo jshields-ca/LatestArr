@@ -7,8 +7,9 @@ import type { NewItem } from "@latestarr/adapter-core";
 
 export type DateOrder = "monthFirst" | "dayFirst";
 
-/** A grouped design's sections. TV covers episodes and seasons; Music is albums. */
-export const SECTION_NAME_KEYS = ["movie", "tv", "book", "audiobook", "game", "music"] as const;
+/** A grouped design's sections. TV covers episodes and seasons; Music is
+ * albums; Podcasts are podcast episodes (#511). */
+export const SECTION_NAME_KEYS = ["movie", "tv", "book", "audiobook", "game", "music", "podcast"] as const;
 export type SectionNameKey = (typeof SECTION_NAME_KEYS)[number];
 
 /** As a design stores them: blank keeps the default. */
@@ -23,9 +24,15 @@ const DEFAULT_NAMES: Record<SectionNameKey, { plural: string; singular: string |
   game: { plural: "Games", singular: "Game" },
   // The section is "Music"; what it counts is albums.
   music: { plural: "Music", singular: "Album" },
+  // Counted as podcast episodes, like TV: renaming it ("Shows") doesn't
+  // change what it counts.
+  podcast: { plural: "Podcasts", singular: null },
 };
 
-const COUNTED_KINDS: Record<Exclude<SectionNameKey, "tv">, NewItem["kind"]> = {
+// Sections counted in their own units, so a new name only changes the heading.
+const HEADING_ONLY: ReadonlySet<SectionNameKey> = new Set(["tv", "podcast"]);
+
+const COUNTED_KINDS: Record<Exclude<SectionNameKey, "tv" | "podcast">, NewItem["kind"]> = {
   movie: "movie",
   book: "book",
   audiobook: "audiobook",
@@ -41,6 +48,7 @@ const DEFAULT_COUNT_LABELS: Record<NewItem["kind"], [string, string]> = {
   audiobook: ["audiobook", "audiobooks"],
   game: ["game", "games"],
   album: ["album", "albums"],
+  podcast_episode: ["podcast episode", "podcast episodes"],
 };
 
 // An item's type badge when its source doesn't set one (Plex, Tautulli and
@@ -53,6 +61,7 @@ const DEFAULT_KIND_LABELS: Record<NewItem["kind"], string> = {
   book: "Book",
   audiobook: "Audiobook",
   album: "Album",
+  podcast_episode: "Podcast Episode",
 };
 
 export interface Wording {
@@ -87,12 +96,13 @@ export function buildWording(names?: Partial<SectionNameSettings>, dateOrder: Da
     const chosen = names?.[key];
     const plural = chosen?.plural.trim() || DEFAULT_NAMES[key].plural;
     sectionNames[key] = { heading: plural, browse: `Browse ${inSentence(plural)}` };
-    if (key === "tv") continue;
+    if (HEADING_ONLY.has(key)) continue;
     const custom = Boolean(chosen?.plural.trim() || chosen?.singular.trim());
     if (!custom) continue;
     const singular = chosen?.singular.trim() || (chosen?.plural.trim() ? singularOf(plural) : DEFAULT_NAMES[key].singular!);
-    countLabels[COUNTED_KINDS[key]] = [inSentence(singular), inSentence(plural)];
-    kindLabels[COUNTED_KINDS[key]] = singular;
+    const kind = COUNTED_KINDS[key as keyof typeof COUNTED_KINDS];
+    countLabels[kind] = [inSentence(singular), inSentence(plural)];
+    kindLabels[kind] = singular;
   }
   return { dateOrder, kindLabels, sectionNames, countLabels };
 }

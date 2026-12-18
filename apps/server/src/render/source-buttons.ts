@@ -52,6 +52,7 @@ const VERB_BY_KIND: Record<string, string> = {
   audiobook: "Listen on",
   game: "Play on",
   album: "Listen on",
+  podcast_episode: "Listen on",
 };
 
 export function buildSourceButtons(sources: SourceButtonInput[]): SourceButton[] {

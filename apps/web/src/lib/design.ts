@@ -2,7 +2,15 @@
 // server validates and fills defaults; this copy gives the editor a typed
 // shape and a starting point for new designs. Keep the two in sync.
 
-export type DesignKind = "movie" | "tv_episode" | "tv_season" | "book" | "audiobook" | "game" | "album";
+export type DesignKind =
+  | "movie"
+  | "tv_episode"
+  | "tv_season"
+  | "book"
+  | "audiobook"
+  | "game"
+  | "album"
+  | "podcast_episode";
 export type DesignLayout = "cards" | "compact" | "grid";
 export type DesignEmptySection = "hide" | "message" | "link" | "random";
 /** The email card's top edge: a line in the accent, or the airmail stripe (#332). */
@@ -76,8 +84,8 @@ export interface DesignContent {
 
 // Section names and date order (#390). Mirrors apps/server/src/render/wording.ts.
 export type DesignDateOrder = "monthFirst" | "dayFirst";
-export type DesignSectionNameKey = "movie" | "tv" | "book" | "audiobook" | "game" | "music";
-/** Blank keeps the default. TV has no "for one": it's counted in episodes and seasons. */
+export type DesignSectionNameKey = "movie" | "tv" | "book" | "audiobook" | "game" | "music" | "podcast";
+/** Blank keeps the default. TV and Podcasts have no "for one": they're counted in episodes. */
 export interface DesignSectionName {
   plural: string;
   singular: string;
@@ -90,7 +98,7 @@ export interface DesignWording {
 /** Mirrors the server's limit on a section name. */
 export const MAX_SECTION_NAME_LENGTH = 40;
 
-/** Each section's default name, and what one of it is called (null for TV). */
+/** Each section's default name, and what one of it is called (null for TV and Podcasts). */
 export const DEFAULT_SECTION_NAMES: { key: DesignSectionNameKey; plural: string; singular: string | null }[] = [
   { key: "movie", plural: "Movies", singular: "Movie" },
   { key: "tv", plural: "TV", singular: null },
@@ -99,6 +107,8 @@ export const DEFAULT_SECTION_NAMES: { key: DesignSectionNameKey; plural: string;
   { key: "game", plural: "Games", singular: "Game" },
   // The section is Music; what it counts is albums.
   { key: "music", plural: "Music", singular: "Album" },
+  // Counted as podcast episodes (#511).
+  { key: "podcast", plural: "Podcasts", singular: null },
 ];
 
 const BLANK_NAME: DesignSectionName = { plural: "", singular: "" };
@@ -183,7 +193,7 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
   sections: {
     groupByType: true,
     groupEpisodes: true,
-    order: ["movie", "tv_episode", "tv_season", "book", "audiobook", "game", "album"],
+    order: ["movie", "tv_episode", "tv_season", "book", "audiobook", "game", "album", "podcast_episode"],
     limit: null,
     empty: "message",
     showMore: true,
@@ -208,6 +218,7 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
       audiobook: BLANK_NAME,
       game: BLANK_NAME,
       music: BLANK_NAME,
+      podcast: BLANK_NAME,
     },
   },
   customCss: "",
@@ -282,6 +293,7 @@ export const DESIGN_SECTIONS: { label: string; kinds: DesignKind[] }[] = [
   { label: "Audiobooks", kinds: ["audiobook"] },
   { label: "Games", kinds: ["game"] },
   { label: "Music", kinds: ["album"] },
+  { label: "Podcasts", kinds: ["podcast_episode"] },
 ];
 
 // Sections in the design's order: each sits where its first kind is.

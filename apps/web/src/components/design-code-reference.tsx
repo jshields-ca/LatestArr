@@ -52,8 +52,8 @@ export function DesignCodeReference() {
         <Entry code="{{sectionNames.movie.heading}} {{sectionNames.movie.browse}}">
           A section&apos;s name from Wording, and its Browse label: Movies and Browse movies unless renamed. Also{" "}
           <code className="font-mono">tv</code>, <code className="font-mono">book</code>,{" "}
-          <code className="font-mono">audiobook</code>, <code className="font-mono">game</code> and{" "}
-          <code className="font-mono">music</code>. Dates follow
+          <code className="font-mono">audiobook</code>, <code className="font-mono">game</code>,{" "}
+          <code className="font-mono">music</code> and <code className="font-mono">podcast</code>. Dates follow
           Wording&apos;s order.
         </Entry>
         <Entry code="{{logo}}">
@@ -82,19 +82,20 @@ export function DesignCodeReference() {
           The summary cut to about 30, 60 or 100 words, at a whole word.
         </Entry>
         <Entry code="{{contentLabel}} {{kind}}">
-          Badge text (Movie, Ebook, ...) and type: movie, tv_episode, tv_season, book, audiobook, game, or album.
+          Badge text (Movie, Ebook, ...) and type: movie, tv_episode, tv_season, book, audiobook, game, album, or
+          podcast_episode.
         </Entry>
         <Entry code="{{posterUrl}} {{externalUrl}}">Poster or cover image, and a link to the item.</Entry>
         <Entry code="{{addedAtFormatted}} {{releaseDateFormatted}}">When it was added and released.</Entry>
         <Entry code="{{genres}} {{rating}} {{runtimeFormatted}}">Genres, rating like 8.1/10, and runtime like 1h 45m.</Entry>
         <Entry code="{{pageCount}} {{durationFormatted}} {{platform}} {{trackCount}}">
-          Book pages, audiobook length, game platform, an album&apos;s number of tracks.
+          Book pages, audiobook or podcast episode length, game platform, an album&apos;s number of tracks.
         </Entry>
         <Entry code="{{detailsLine}}">
           Runtime, pages, tracks, length, or platform, then rating, e.g. 1h 52m · 7.8/10. Empty when there are none.
         </Entry>
         <Entry code="{{episodeCount}} {{#each episodes}}{{subtitle}}{{/each}} {{moreEpisodes}}">
-          On a row standing for several episodes of one show (groupEpisodes): how many, up to five of them with
+          On a row standing for several episodes of one show or podcast (groupEpisodes): how many, up to five of them with
           their subtitle and externalUrl, and how many more weren&apos;t listed.
         </Entry>
         <Entry code="{{isFallback}}">True for a library pick shown because nothing new was added.</Entry>
@@ -104,7 +105,7 @@ export function DesignCodeReference() {
         <Entry code={'{{#mediaList contentType="movie" sort="added" count="5"}}...{{/mediaList}}'}>
           Like each, filtered and trimmed. sort: added or mostWatched. order: sequential or random. showAll=&quot;true&quot;
           ignores count. emptyFallback: none, link (with fallbackLinkLabel), or random (with fallbackCount).
-          groupEpisodes=&quot;true&quot; folds a show&apos;s new episodes into one row. contentType can list several
+          groupEpisodes=&quot;true&quot; folds a show&apos;s (or podcast&apos;s) new episodes into one row. contentType can list several
           types, e.g. &quot;tv_episode,tv_season&quot;.
         </Entry>
         <Entry code={'{{#ifAnyItems contentType="book"}}...{{else}}...{{/ifAnyItems}}'}>
