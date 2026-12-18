@@ -12,6 +12,7 @@ import { DesignsPage } from "@/pages/designs-page";
 import { ForgotPasswordPage } from "@/pages/forgot-password-page";
 import { LoginPage } from "@/pages/login-page";
 import { LogsPage } from "@/pages/logs-page";
+import { AppSettingsPage } from "@/pages/app-settings-page";
 import { NotificationsPage } from "@/pages/notifications-page";
 import { NewslettersPage } from "@/pages/newsletters-page";
 import { NotFoundPage } from "@/pages/not-found-page";
@@ -54,6 +55,7 @@ export default function App() {
                   <Route path="/designs" element={<DesignsPage />} />
                   <Route path="/designs/:id" element={<DesignEditorPage />} />
                   <Route path="/templates" element={<Navigate to="/designs" replace />} />
+                  <Route path="/settings" element={<RequireRole minRole="admin"><AppSettingsPage /></RequireRole>} />
                   <Route path="/notifications" element={<RequireRole minRole="admin"><NotificationsPage /></RequireRole>} />
                   <Route path="/users" element={<RequireRole minRole="admin"><UsersPage /></RequireRole>} />
                   <Route path="/backups" element={<RequireRole minRole="admin"><BackupsPage /></RequireRole>} />

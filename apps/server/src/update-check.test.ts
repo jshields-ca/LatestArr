@@ -240,3 +240,20 @@ describe("GET /api/update", () => {
     await app.close();
   });
 });
+
+describe("turning the check on and off from App settings (#496)", () => {
+  it("checks at once when turned on, and forgets the answer when turned off", async () => {
+    const fetch = fakeFetch(() => json(release()));
+    const checker = new UpdateChecker({ current: "0.13.1", enabled: false, logger, fetch });
+    checker.start();
+    expect(fetch).not.toHaveBeenCalled();
+
+    checker.setEnabled(true);
+    await vi.waitFor(() => expect(checker.status().latest?.version).toBe("0.13.2"));
+    expect(checker.status()).toMatchObject({ enabled: true, updateAvailable: true });
+
+    checker.setEnabled(false);
+    expect(checker.status()).toMatchObject({ enabled: false, latest: null, updateAvailable: false });
+    checker.stop();
+  });
+});

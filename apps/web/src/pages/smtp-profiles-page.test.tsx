@@ -1,12 +1,19 @@
+import { MemoryRouter } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmHost } from "@/components/confirm-dialog";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { selectOption } from "@/test/select";
-
 import { SmtpProfilesPage } from "./smtp-profiles-page";
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <SmtpProfilesPage />
+    </MemoryRouter>,
+  );
+}
 
 const fetchMock = vi.fn();
 
@@ -40,13 +47,13 @@ const exampleProfile = {
 describe("SmtpProfilesPage", () => {
   it("renders the empty state", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     expect(await screen.findByText("No email servers yet")).toBeInTheDocument();
   });
 
   it("lists existing profiles", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
 
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("Implicit TLS")).toBeInTheDocument();
@@ -57,7 +64,7 @@ describe("SmtpProfilesPage", () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, { smtpProfiles: [{ ...exampleProfile, secure: false, port: 587 }] }),
     );
-    render(<SmtpProfilesPage />);
+    renderPage();
 
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("STARTTLS")).toBeInTheDocument();
@@ -67,7 +74,7 @@ describe("SmtpProfilesPage", () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, { smtpProfiles: [{ ...exampleProfile, secure: false, port: 25 }] }),
     );
-    render(<SmtpProfilesPage />);
+    renderPage();
 
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("No TLS")).toBeInTheDocument();
@@ -86,7 +93,7 @@ describe("SmtpProfilesPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("Primary");
 
     await user.click(screen.getByRole("button", { name: "Edit Primary" }));
@@ -127,7 +134,7 @@ describe("SmtpProfilesPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("Primary");
     await user.click(screen.getByRole("button", { name: "Edit Primary" }));
     const dialog = await screen.findByRole("dialog");
@@ -145,7 +152,7 @@ describe("SmtpProfilesPage", () => {
   it("adds a profile through the dialog", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("No email servers yet");
 
     await user.click(screen.getByRole("button", { name: "Add email server" }));
@@ -182,7 +189,7 @@ describe("SmtpProfilesPage", () => {
   it("defaults 'Use implicit TLS' on when the port is changed to 465", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("No email servers yet");
 
     await user.click(screen.getByRole("button", { name: "Add email server" }));
@@ -203,7 +210,7 @@ describe("SmtpProfilesPage", () => {
   it("does not override the toggle once the user has set it manually", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("No email servers yet");
 
     await user.click(screen.getByRole("button", { name: "Add email server" }));
@@ -221,7 +228,7 @@ describe("SmtpProfilesPage", () => {
   it("tests a connection and shows the result", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("Primary");
 
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: false, message: "Connection timed out" }));
@@ -233,7 +240,7 @@ describe("SmtpProfilesPage", () => {
   it("sends a test email", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("Primary");
 
     await user.click(screen.getByRole("button", { name: "Send test email" }));
@@ -253,7 +260,7 @@ describe("SmtpProfilesPage", () => {
   it("deletes a profile after confirmation", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("Primary");
 
     render(<ConfirmHost />);
@@ -267,7 +274,7 @@ describe("SmtpProfilesPage", () => {
 
   it("has no accessibility violations in the empty state", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    const { container } = render(<SmtpProfilesPage />);
+    const { container } = renderPage();
     await screen.findByText("No email servers yet");
 
     expect(await axe(container)).toHaveNoViolations();
@@ -275,7 +282,7 @@ describe("SmtpProfilesPage", () => {
 
   it("has no accessibility violations with a populated list", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
-    const { container } = render(<SmtpProfilesPage />);
+    const { container } = renderPage();
     await screen.findByText("Primary");
 
     expect(await axe(container)).toHaveNoViolations();
@@ -284,7 +291,7 @@ describe("SmtpProfilesPage", () => {
   it("has no accessibility violations with the add-profile dialog open", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [] }));
-    render(<SmtpProfilesPage />);
+    renderPage();
     await screen.findByText("No email servers yet");
 
     await user.click(screen.getByRole("button", { name: "Add email server" }));
@@ -295,33 +302,10 @@ describe("SmtpProfilesPage", () => {
 });
 
 describe("System email", () => {
-  function answer(routes: Record<string, (init?: RequestInit) => unknown>) {
-    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      const route = routes[`${init?.method ?? "GET"} ${url}`];
-      if (!route) throw new Error(`Unexpected fetch to ${init?.method ?? "GET"} ${url}`);
-      return Promise.resolve(route(init));
-    });
-  }
-
-  it("chooses the profile for reset links, and says when WEB_ORIGIN would break them", async () => {
-    const saved: unknown[] = [];
-    answer({
-      "GET /api/smtp-profiles": () => jsonResponse(200, { smtpProfiles: [exampleProfile] }),
-      "GET /api/settings/system-mail": () =>
-        jsonResponse(200, { smtpProfileId: null, resetLinks: { available: false, reason: "no_system_mail" }, webOrigin: null }),
-      "PUT /api/settings/system-mail": (init) => {
-        saved.push(JSON.parse(init!.body as string));
-        return jsonResponse(200, {
-          smtpProfileId: "s1",
-          resetLinks: { available: false, reason: "origin_mismatch" },
-          webOrigin: "http://localhost:3000",
-        });
-      },
-    });
-    render(<SmtpProfilesPage />);
-    expect(await screen.findByText(/Choose an email server to let people reset/)).toBeInTheDocument();
-    selectOption(screen.getByLabelText("System email server"), "Primary");
-    await waitFor(() => expect(saved).toEqual([{ smtpProfileId: "s1" }]));
-    expect(await screen.findByText(/WEB_ORIGIN is http:\/\/localhost:3000/)).toBeInTheDocument();
+  it("points to App settings, where it's chosen now (#496)", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
+    renderPage();
+    const link = await screen.findByRole("link", { name: "App settings" });
+    expect(link).toHaveAttribute("href", "/settings#system-email");
   });
 });

@@ -140,6 +140,29 @@ export interface SystemMailSettings {
   webOrigin: string | null;
 }
 
+/** Settings for the whole install, for admins (#496). */
+export interface AppSettings {
+  updateCheck: boolean;
+  /** How long a sign-in lasts, in days. */
+  sessionDays: number;
+  /** How long send results are kept, in days; null keeps them all. */
+  sendHistoryDays: number | null;
+}
+
+export interface AppSettingsView {
+  settings: AppSettings;
+  /** Settings decided by an environment variable, by its name. */
+  locked: Partial<Record<keyof AppSettings, string>>;
+}
+
+export function getAppSettings(): Promise<AppSettingsView> {
+  return apiFetch<AppSettingsView>("/settings/app");
+}
+
+export function updateAppSettings(changes: Partial<AppSettings>): Promise<AppSettingsView> {
+  return apiFetch<AppSettingsView>("/settings/app", { method: "PATCH", body: JSON.stringify(changes) });
+}
+
 export function getSystemMail(): Promise<SystemMailSettings> {
   return apiFetch<SystemMailSettings>("/settings/system-mail");
 }

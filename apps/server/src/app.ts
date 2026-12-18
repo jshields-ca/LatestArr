@@ -18,6 +18,7 @@ import { loadOidcConfigFromEnv } from "./auth/oidc-config.js";
 import { requireAuth } from "./http/require-auth.js";
 import { requireSameOrigin } from "./http/require-same-origin.js";
 import { registerAuthRoutes } from "./http/routes/auth.js";
+import { registerAppSettingsRoutes } from "./http/routes/app-settings.js";
 import { type BackupRouteOptions, registerBackupRoutes } from "./http/routes/backups.js";
 import { registerLogRoutes } from "./http/routes/logs.js";
 import { registerNewsletterRoutes } from "./http/routes/newsletters.js";
@@ -214,6 +215,7 @@ export async function buildApp(
       registerNotificationRoutes(api, db);
       registerSystemMailRoutes(api, db);
       registerBackupRoutes(api, db, options.backups ?? {});
+      registerAppSettingsRoutes(api, db, updates);
     },
     { prefix: "/api" },
   );

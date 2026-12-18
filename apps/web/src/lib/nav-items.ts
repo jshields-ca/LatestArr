@@ -9,6 +9,7 @@ import {
   BellRing,
   DatabaseBackup,
   UserCog,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +38,7 @@ export const navItems: NavItem[] = [
   { to: "/recipients", label: "Recipients", icon: Users, minRole: "editor", group: "Send" },
   { to: "/sources", label: "Sources", icon: Server, minRole: "viewer", group: "Connect" },
   { to: "/smtp", label: "Email servers", icon: Mail, minRole: "admin", group: "Connect" },
+  { to: "/settings", label: "App settings", icon: Settings, minRole: "admin", group: "System" },
   { to: "/notifications", label: "Notifications", icon: BellRing, minRole: "admin", group: "System" },
   { to: "/users", label: "Users", icon: UserCog, minRole: "admin", group: "System" },
   { to: "/backups", label: "Backups", icon: DatabaseBackup, minRole: "admin", group: "System" },
