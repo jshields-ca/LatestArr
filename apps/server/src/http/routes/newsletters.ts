@@ -104,9 +104,9 @@ const mediaTypeFilterSchema = z
   .max(MEDIA_KINDS.length)
   .transform((kinds) => [...new Set(kinds)]);
 
-// A source that reads every library whatever is chosen (BookLore-family's
-// OPDS feed has no per-library list) can't take a library choice: it would
-// look kept to when it isn't.
+// A source that would read every library whatever is chosen (one whose
+// adapter lacks supportsLibraryChoice) can't take a library choice: it
+// would look kept to when it isn't.
 function refusesLibraryChoice(sourceKind: string, libraryFilter: string[] | null | undefined): boolean {
   return Boolean(libraryFilter) && !getAdapter(sourceKind)?.capabilities.supportsLibraryChoice;
 }

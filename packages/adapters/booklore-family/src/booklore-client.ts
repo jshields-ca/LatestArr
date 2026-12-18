@@ -271,6 +271,52 @@ export async function fetchOpdsImage(
   }
 }
 
+/**
+ * A library's own catalog id, from its entry in /api/v1/opds/libraries.
+ * BookLore, BookOrbit and Grimmory all link each library to
+ * /api/v1/opds/catalog?libraryId=<n>; only that number is taken, and the
+ * request is built on baseUrl, so a feed can't point LatestArr's
+ * credentials at another host or path. Undefined when the entry has no
+ * such link.
+ */
+export function getLibraryCatalogId(entry: OpdsEntry): string | undefined {
+  for (const link of getEntryLinks(entry)) {
+    const href = link["@_href"];
+    if (!href) continue;
+    let url: URL;
+    try {
+      url = new URL(href, "http://opds.invalid");
+    } catch {
+      continue;
+    }
+    if (!url.pathname.endsWith("/opds/catalog")) continue;
+    const id = url.searchParams.get("libraryId");
+    if (id && /^\d+$/.test(id)) return id;
+  }
+  return undefined;
+}
+
+/**
+ * One library's catalog, a page at a time. All three apps sort it by date
+ * added, newest first, unless the OPDS account was set to another sort
+ * order (BookOrbit and BookLore both let you), in which case the newest
+ * books may not come first.
+ */
+export async function getLibraryEntries(
+  baseUrl: string,
+  username: string,
+  password: string,
+  libraryId: string,
+  count: number,
+  page = 1,
+): Promise<OpdsEntry[]> {
+  return fetchOpdsFeed(baseUrl, "/api/v1/opds/catalog", username, password, {
+    libraryId,
+    size: String(count),
+    page: String(page),
+  });
+}
+
 export async function getRecentEntries(
   baseUrl: string,
   username: string,
