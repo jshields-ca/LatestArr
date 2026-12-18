@@ -532,6 +532,8 @@ export interface SmtpProfile {
   hasAuth: boolean;
   defaultFromName: string;
   defaultFromEmail: string;
+  /** Newsletters may send from another domain's address (#491). */
+  allowAnyFrom: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -575,6 +577,7 @@ export interface UpdateSmtpProfileInput {
   password?: string;
   defaultFromName?: string;
   defaultFromEmail?: string;
+  allowAnyFrom?: boolean;
 }
 
 export function updateSmtpProfile(

@@ -1,0 +1,1 @@
+ALTER TABLE `smtp_profiles` ADD `allow_any_from` integer DEFAULT false NOT NULL;

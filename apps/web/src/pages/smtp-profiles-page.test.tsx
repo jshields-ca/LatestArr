@@ -32,6 +32,7 @@ const exampleProfile = {
   hasAuth: true,
   defaultFromName: "LatestArr",
   defaultFromEmail: "digest@example.com",
+  allowAnyFrom: false,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -114,6 +115,31 @@ describe("SmtpProfilesPage", () => {
     expect(patchBody).toMatchObject({ name: "Backup", host: "smtp.example.com", port: 587 });
     expect(patchBody.username).toBeUndefined();
     expect(patchBody.password).toBeUndefined();
+  });
+
+  it("turns on Allow any From address under Sender identity (#491)", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/smtp-profiles" && (!init || init.method === undefined))
+        return Promise.resolve(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
+      if (url === "/api/smtp-profiles/s1" && init?.method === "PATCH")
+        return Promise.resolve(jsonResponse(200, { smtpProfile: { ...exampleProfile, allowAnyFrom: true } }));
+      throw new Error(`Unexpected fetch to ${url}`);
+    });
+
+    render(<SmtpProfilesPage />);
+    await screen.findByText("Primary");
+    await user.click(screen.getByRole("button", { name: "Edit Primary" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("tab", { name: "Sender identity" }));
+    const allowAny = within(dialog).getByRole("switch", { name: "Allow any From address" });
+    expect(allowAny).not.toBeChecked();
+    await user.click(allowAny);
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH") as [string, RequestInit];
+    expect(JSON.parse(patchCall[1].body as string)).toMatchObject({ allowAnyFrom: true });
   });
 
   it("adds a profile through the dialog", async () => {

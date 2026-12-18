@@ -9,6 +9,7 @@ import {
   recipients,
   sendRunRecipientResults,
   sendRuns,
+  smtpProfiles,
   sourceConnections,
 } from "@latestarr/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
@@ -35,6 +36,7 @@ import type { SchedulerHandle } from "../../scheduler/engine.js";
 import { nextScheduledRunAfter, refreshScheduler } from "../../scheduler/engine.js";
 import { isUniqueConstraintError } from "../db-errors.js";
 import { changedFields } from "../log-fields.js";
+import { hasRole, type Role } from "../../auth/roles.js";
 import { requireAuth } from "../require-auth.js";
 import { MAX_SUBJECT_LENGTH, SUBJECT_VARIABLES, unknownSubjectVariables } from "../../render/subject.js";
 import { parseBody } from "../validate.js";
@@ -107,6 +109,40 @@ async function newsletterSummaries(db: Db, rows: NewsletterRow[]) {
       };
     }),
   );
+}
+
+const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+
+// A newsletter's own From address (#491), checked only when it changes, so
+// an address already saved keeps sending (the web app warns about it) and
+// saving other fields never trips over it. Clearing it, back to the email
+// server's own, is always allowed. Returns why it's refused, or null.
+async function fromAddressProblem(
+  db: Db,
+  role: Role | undefined,
+  fromEmail: string | undefined,
+  previous: string | undefined,
+  smtpProfileId: string | null | undefined,
+): Promise<{ status: 400 | 403; error: string } | null> {
+  if (!fromEmail || fromEmail.toLowerCase() === previous?.toLowerCase()) return null;
+  // Any address on every recipient's screen is a way to pose as someone
+  // else, so it's for admins, like the email servers themselves.
+  if (!role || !hasRole(role, "admin")) {
+    return { status: 403, error: "Only admins can change a newsletter's From address." };
+  }
+  if (!smtpProfileId) {
+    return { status: 400, error: "Choose an email server before setting a From address." };
+  }
+  const [profile] = await db.select().from(smtpProfiles).where(eq(smtpProfiles.id, smtpProfileId));
+  if (!profile) return { status: 400, error: "That email server no longer exists." };
+  const domain = domainOf(profile.defaultFromEmail);
+  if (!profile.allowAnyFrom && domainOf(fromEmail) !== domain) {
+    return {
+      status: 400,
+      error: `Use an address at ${domain}, the domain of "${profile.name}". To send from another domain, turn on "Allow any From address" for that email server under Email servers.`,
+    };
+  }
+  return null;
 }
 
 const senderIdentitySchema = z.object({
@@ -260,6 +296,15 @@ export function registerNewsletterRoutes(app: FastifyInstance, db: Db, scheduler
         senderIdentity,
       } = body;
 
+      const fromProblem = await fromAddressProblem(
+        db,
+        request.sessionUser?.role,
+        senderIdentity?.fromEmail,
+        undefined,
+        smtpProfileId,
+      );
+      if (fromProblem) return reply.code(fromProblem.status).send({ error: fromProblem.error });
+
       const [newsletter] = await db
         .insert(newsletters)
         .values({
@@ -333,6 +378,19 @@ export function registerNewsletterRoutes(app: FastifyInstance, db: Db, scheduler
         templateId,
         senderIdentity,
       } = body;
+
+      if (senderIdentity?.fromEmail) {
+        const [saved] = await db.select().from(newsletters).where(eq(newsletters.id, request.params.id));
+        if (!saved) return reply.code(404).send({ error: "Not found" });
+        const fromProblem = await fromAddressProblem(
+          db,
+          request.sessionUser?.role,
+          senderIdentity.fromEmail,
+          saved.senderIdentity?.fromEmail,
+          smtpProfileId !== undefined ? smtpProfileId : saved.smtpProfileId,
+        );
+        if (fromProblem) return reply.code(fromProblem.status).send({ error: fromProblem.error });
+      }
 
       const [newsletter] = await db
         .update(newsletters)

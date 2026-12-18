@@ -82,18 +82,42 @@ import { subjectProblem } from "@/lib/subject";
 import { confirmDiscard, saveShortcutRef, useSavedSnapshot, useUnsavedChanges } from "@/lib/unsaved-changes";
 
 
-// A newsletter's own From name and Reply-to (#489), over its email server's
-// defaults. An empty field is left out, so the email server's is used; a
-// From address set through the API (#491) is kept as it is.
-export function senderIdentityFor(
-  existing: SenderIdentity | null | undefined,
-  fromName: string,
-  replyTo: string,
-): SenderIdentity {
+// A newsletter's own From name, From address (#491) and Reply-to (#489),
+// over its email server's defaults. An empty field is left out, so the
+// email server's is used.
+export function senderIdentityFor(fromName: string, fromEmail: string, replyTo: string): SenderIdentity {
   return {
     ...(fromName.trim() && { fromName: fromName.trim() }),
-    ...(existing?.fromEmail && { fromEmail: existing.fromEmail }),
+    ...(fromEmail.trim() && { fromEmail: fromEmail.trim() }),
     ...(replyTo.trim() && { replyTo: replyTo.trim() }),
+  };
+}
+
+const domainOf = (email: string) => email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+
+// What to say under the From address (#491), or null when it's fine. The
+// server refuses a new address outside the email server's domain unless
+// that server allows any; one saved before that rule keeps sending, so it
+// only gets the deliverability warning.
+export function fromAddressNote(
+  fromEmail: string,
+  saved: string | undefined,
+  profile: SmtpProfile | undefined,
+): { tone: "error" | "warning"; text: string } | null {
+  const value = fromEmail.trim();
+  if (!value || !value.includes("@") || !profile) return null;
+  const domain = domainOf(profile.defaultFromEmail);
+  if (domainOf(value) === domain) return null;
+  const changed = value.toLowerCase() !== saved?.toLowerCase();
+  if (changed && !profile.allowAnyFrom) {
+    return {
+      tone: "error",
+      text: `${profile.name} only sends from addresses at ${domain}. To use another domain, turn on Allow any From address for it under Email servers.`,
+    };
+  }
+  return {
+    tone: "warning",
+    text: `Not at ${domain}, so unless ${profile.name} is set up to send for that domain, this mail fails SPF, DKIM and DMARC checks and may land in spam. Send a test to check.`,
   };
 }
 
@@ -101,6 +125,9 @@ function SenderFields({
   idPrefix,
   fromName,
   onFromNameChange,
+  fromEmail,
+  onFromEmailChange,
+  savedFromEmail,
   replyTo,
   onReplyToChange,
   profile,
@@ -109,12 +136,20 @@ function SenderFields({
   idPrefix: string;
   fromName: string;
   onFromNameChange: (value: string) => void;
+  fromEmail: string;
+  onFromEmailChange: (value: string) => void;
+  /** The From address already saved, which keeps sending as it is. */
+  savedFromEmail?: string;
   replyTo: string;
   onReplyToChange: (value: string) => void;
   /** The chosen email server, for its defaults as placeholders. */
   profile: SmtpProfile | undefined;
   disabled: boolean;
 }) {
+  // A From address puts a name on every recipient's screen, so only admins
+  // set it (#491); the server checks this too.
+  const isAdmin = useHasRole("admin");
+  const fromNote = fromAddressNote(fromEmail, savedFromEmail, profile);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="flex flex-col gap-1.5">
@@ -133,13 +168,43 @@ function SenderFields({
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idPrefix}-from-email`}>From address (optional)</Label>
+        <Input
+          id={`${idPrefix}-from-email`}
+          type="email"
+          value={fromEmail}
+          onChange={(e) => onFromEmailChange(e.target.value)}
+          placeholder={profile?.defaultFromEmail || "The email server's"}
+          disabled={disabled || !isAdmin}
+          aria-invalid={fromNote?.tone === "error" ? true : undefined}
+          aria-describedby={`${idPrefix}-from-email-hint`}
+        />
+        <p
+          id={`${idPrefix}-from-email-hint`}
+          className={cn(
+            "text-xs",
+            fromNote?.tone === "error"
+              ? "text-destructive"
+              : fromNote
+                ? "text-amber-700 dark:text-amber-400"
+                : "text-muted-foreground",
+          )}
+        >
+          {fromNote
+            ? fromNote.text
+            : isAdmin
+              ? "Left blank, the email server's From address is used."
+              : "Left blank, the email server's From address is used. Only admins can change it."}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5 sm:col-span-2">
         <Label htmlFor={`${idPrefix}-reply-to`}>Reply-to (optional)</Label>
         <Input
           id={`${idPrefix}-reply-to`}
           type="email"
           value={replyTo}
           onChange={(e) => onReplyToChange(e.target.value)}
-          placeholder={profile?.defaultFromEmail || "you@example.com"}
+          placeholder={fromEmail.trim() || profile?.defaultFromEmail || "you@example.com"}
           disabled={disabled}
           aria-describedby={`${idPrefix}-reply-to-hint`}
         />
@@ -171,6 +236,7 @@ function AddNewsletterDialog({
   const [subjectTemplate, setSubjectTemplate] = useState("");
   const [smtpProfileId, setSmtpProfileId] = useState("");
   const [fromName, setFromName] = useState("");
+  const [fromEmail, setFromEmail] = useState("");
   const [replyTo, setReplyTo] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -191,6 +257,7 @@ function AddNewsletterDialog({
     setSubjectTemplate("");
     setSmtpProfileId(smtpProfiles.length === 1 ? smtpProfiles[0]!.id : "");
     setFromName("");
+    setFromEmail("");
     setReplyTo("");
     setTemplateId("");
     setError(null);
@@ -220,7 +287,9 @@ function AddNewsletterDialog({
         subjectTemplate: subjectTemplate || undefined,
         smtpProfileId: smtpProfileId || undefined,
         templateId: templateId || undefined,
-        ...((fromName.trim() || replyTo.trim()) && { senderIdentity: senderIdentityFor(null, fromName, replyTo) }),
+        ...((fromName.trim() || fromEmail.trim() || replyTo.trim()) && {
+          senderIdentity: senderIdentityFor(fromName, fromEmail, replyTo),
+        }),
       });
       onCreated(newsletter);
       setOpen(false);
@@ -313,6 +382,8 @@ function AddNewsletterDialog({
               idPrefix="newsletter"
               fromName={fromName}
               onFromNameChange={setFromName}
+              fromEmail={fromEmail}
+              onFromEmailChange={setFromEmail}
               replyTo={replyTo}
               onReplyToChange={setReplyTo}
               profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}
@@ -840,6 +911,7 @@ function NewsletterDetailsForm({
   const [subjectTemplate, setSubjectTemplate] = useState(newsletter.subjectTemplate ?? "");
   const [smtpProfileId, setSmtpProfileId] = useState(newsletter.smtpProfileId ?? "");
   const [fromName, setFromName] = useState(newsletter.senderIdentity?.fromName ?? "");
+  const [fromEmail, setFromEmail] = useState(newsletter.senderIdentity?.fromEmail ?? "");
   const [replyTo, setReplyTo] = useState(newsletter.senderIdentity?.replyTo ?? "");
   const [skipWhenEmpty, setSkipWhenEmpty] = useState(newsletter.skipWhenEmpty);
   const [submitting, setSubmitting] = useState(false);
@@ -855,7 +927,7 @@ function NewsletterDetailsForm({
       lookbackDays: Number(lookbackDays),
       subjectTemplate,
       smtpProfileId: smtpProfileId || null,
-      senderIdentity: senderIdentityFor(newsletter.senderIdentity, fromName, replyTo),
+      senderIdentity: senderIdentityFor(fromName, fromEmail, replyTo),
       skipWhenEmpty,
     };
   }
@@ -961,6 +1033,9 @@ function NewsletterDetailsForm({
             idPrefix={idPrefix}
             fromName={fromName}
             onFromNameChange={setFromName}
+            fromEmail={fromEmail}
+            onFromEmailChange={setFromEmail}
+            savedFromEmail={newsletter.senderIdentity?.fromEmail}
             replyTo={replyTo}
             onReplyToChange={setReplyTo}
             profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}

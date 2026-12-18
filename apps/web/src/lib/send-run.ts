@@ -69,6 +69,12 @@ const SEND_ERROR_EXPLANATIONS: { test: RegExp; explain: string }[] = [
     explain: "The secure connection to the email server failed. Check that its port and encryption setting match.",
   },
   {
+    // Gmail, Microsoft 365 and others refuse a From they haven't verified (#491).
+    test: /sender address rejected|not owned by (the )?user|SendAsDenied|not authorized to send (mail )?(as|on behalf)|from address (is )?not (allowed|verified|permitted)|5\.7\.60|553 5\.7\.1/i,
+    explain:
+      "The email server refused the From address. Check the newsletter's From address, or leave it blank to use the email server's own.",
+  },
+  {
     test: /\b55[0-4]\b|mailbox|recipient (address )?rejected|no such user|user unknown/i,
     explain: "The email server refused this address.",
   },

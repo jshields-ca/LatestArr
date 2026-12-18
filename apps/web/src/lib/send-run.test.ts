@@ -40,6 +40,8 @@ describe("explainSendError (#512)", () => {
     ["Greeting never received", /didn't answer in time/],
     ["Invalid login: 535 5.7.8 Username and Password not accepted", /didn't accept the sign-in/],
     ["140735:error:0A00010B:SSL routines::wrong version number", /secure connection/],
+    ["553 5.7.1 <films@other.example>: Sender address rejected: not owned by user", /refused the From address/],
+    ["554 5.2.252 SendAsDenied; me@example.com not allowed to send as films@other.example", /refused the From address/],
     ["Can't send mail - all recipients were rejected: 550 5.1.1 <x@example.com>: Recipient address rejected", /refused this address/],
   ])("explains %s", (error, expected) => {
     expect(explainSendError(error)).toMatch(expected);
