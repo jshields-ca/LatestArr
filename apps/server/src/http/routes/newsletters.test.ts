@@ -203,6 +203,27 @@ describe("newsletter lifecycle", () => {
     expect(afterDelete.statusCode).toBe(404);
   });
 
+  it("sets, changes and clears From name and Reply-to (#489)", async () => {
+    const id = await createNewsletter();
+    const patch = async (senderIdentity: unknown) =>
+      (
+        await app.inject(authed({ method: "PATCH", url: `/api/newsletters/${id}`, payload: { senderIdentity } }))
+      ).json().newsletter.senderIdentity;
+
+    expect(await patch({ fromName: "Movie Night", replyTo: "alex@example.com" })).toEqual({
+      fromName: "Movie Night",
+      replyTo: "alex@example.com",
+    });
+    expect(await patch({ fromName: "Movie Night" })).toEqual({ fromName: "Movie Night" });
+    // Every field cleared leaves no identity at all.
+    expect(await patch({})).toBeNull();
+
+    const empty = await app.inject(
+      authed({ method: "PATCH", url: `/api/newsletters/${id}`, payload: { senderIdentity: { replyTo: "" } } }),
+    );
+    expect(empty.statusCode).toBe(400);
+  });
+
   it("links a source and a recipient group, then unlinks them", async () => {
     const newsletterId = await createNewsletter();
     const sourceId = await createSourceConnection();

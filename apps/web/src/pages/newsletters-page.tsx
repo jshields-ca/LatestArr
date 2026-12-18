@@ -61,6 +61,7 @@ import {
   type NewsletterPreview,
   type RecipientGroup,
   type SendRun,
+  type SenderIdentity,
   type SmtpProfile,
   type SourceConnection,
   type Template,
@@ -76,6 +77,77 @@ import {
 } from "@/lib/schedule";
 import { subjectProblem } from "@/lib/subject";
 import { confirmDiscard, saveShortcutRef, useSavedSnapshot, useUnsavedChanges } from "@/lib/unsaved-changes";
+
+
+// A newsletter's own From name and Reply-to (#489), over its email server's
+// defaults. An empty field is left out, so the email server's is used; a
+// From address set through the API (#491) is kept as it is.
+export function senderIdentityFor(
+  existing: SenderIdentity | null | undefined,
+  fromName: string,
+  replyTo: string,
+): SenderIdentity {
+  return {
+    ...(fromName.trim() && { fromName: fromName.trim() }),
+    ...(existing?.fromEmail && { fromEmail: existing.fromEmail }),
+    ...(replyTo.trim() && { replyTo: replyTo.trim() }),
+  };
+}
+
+function SenderFields({
+  idPrefix,
+  fromName,
+  onFromNameChange,
+  replyTo,
+  onReplyToChange,
+  profile,
+  disabled,
+}: {
+  idPrefix: string;
+  fromName: string;
+  onFromNameChange: (value: string) => void;
+  replyTo: string;
+  onReplyToChange: (value: string) => void;
+  /** The chosen email server, for its defaults as placeholders. */
+  profile: SmtpProfile | undefined;
+  disabled: boolean;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idPrefix}-from-name`}>From name (optional)</Label>
+        <Input
+          id={`${idPrefix}-from-name`}
+          value={fromName}
+          onChange={(e) => onFromNameChange(e.target.value)}
+          placeholder={profile?.defaultFromName || "The email server's"}
+          maxLength={200}
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-from-name-hint`}
+        />
+        <p id={`${idPrefix}-from-name-hint`} className="text-xs text-muted-foreground">
+          Left blank, the email server's From name is used.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${idPrefix}-reply-to`}>Reply-to (optional)</Label>
+        <Input
+          id={`${idPrefix}-reply-to`}
+          type="email"
+          value={replyTo}
+          onChange={(e) => onReplyToChange(e.target.value)}
+          placeholder={profile?.defaultFromEmail || "you@example.com"}
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-reply-to-hint`}
+        />
+        <p id={`${idPrefix}-reply-to-hint`} className="text-xs text-muted-foreground">
+          Where replies go. Left blank, they go to the From address. Unsubscribe requests by email arrive here too, so use
+          an address someone reads.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function AddNewsletterDialog({
   smtpProfiles,
@@ -95,6 +167,8 @@ function AddNewsletterDialog({
   const [lookbackDays, setLookbackDays] = useState("7");
   const [subjectTemplate, setSubjectTemplate] = useState("");
   const [smtpProfileId, setSmtpProfileId] = useState("");
+  const [fromName, setFromName] = useState("");
+  const [replyTo, setReplyTo] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,6 +187,8 @@ function AddNewsletterDialog({
     setLookbackDays("7");
     setSubjectTemplate("");
     setSmtpProfileId(smtpProfiles.length === 1 ? smtpProfiles[0]!.id : "");
+    setFromName("");
+    setReplyTo("");
     setTemplateId("");
     setError(null);
   }
@@ -141,6 +217,7 @@ function AddNewsletterDialog({
         subjectTemplate: subjectTemplate || undefined,
         smtpProfileId: smtpProfileId || undefined,
         templateId: templateId || undefined,
+        ...((fromName.trim() || replyTo.trim()) && { senderIdentity: senderIdentityFor(null, fromName, replyTo) }),
       });
       onCreated(newsletter);
       setOpen(false);
@@ -229,6 +306,15 @@ function AddNewsletterDialog({
                 </Select>
               </div>
             </div>
+            <SenderFields
+              idPrefix="newsletter"
+              fromName={fromName}
+              onFromNameChange={setFromName}
+              replyTo={replyTo}
+              onReplyToChange={setReplyTo}
+              profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}
+              disabled={submitting}
+            />
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="newsletter-template">Design</Label>
               <Select
@@ -750,6 +836,8 @@ function NewsletterDetailsForm({
   const [lookbackDays, setLookbackDays] = useState(String(newsletter.lookbackDays));
   const [subjectTemplate, setSubjectTemplate] = useState(newsletter.subjectTemplate ?? "");
   const [smtpProfileId, setSmtpProfileId] = useState(newsletter.smtpProfileId ?? "");
+  const [fromName, setFromName] = useState(newsletter.senderIdentity?.fromName ?? "");
+  const [replyTo, setReplyTo] = useState(newsletter.senderIdentity?.replyTo ?? "");
   const [skipWhenEmpty, setSkipWhenEmpty] = useState(newsletter.skipWhenEmpty);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -764,6 +852,7 @@ function NewsletterDetailsForm({
       lookbackDays: Number(lookbackDays),
       subjectTemplate,
       smtpProfileId: smtpProfileId || null,
+      senderIdentity: senderIdentityFor(newsletter.senderIdentity, fromName, replyTo),
       skipWhenEmpty,
     };
   }
@@ -865,6 +954,15 @@ function NewsletterDetailsForm({
               </Select>
             </div>
           </div>
+          <SenderFields
+            idPrefix={idPrefix}
+            fromName={fromName}
+            onFromNameChange={setFromName}
+            replyTo={replyTo}
+            onReplyToChange={setReplyTo}
+            profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}
+            disabled={submitting}
+          />
           <SubjectField
             id={`${idPrefix}-subject`}
             value={subjectTemplate}

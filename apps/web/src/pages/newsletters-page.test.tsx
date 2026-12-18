@@ -1040,6 +1040,62 @@ describe("NewslettersPage", () => {
     expect(await screen.findByRole("group", { name: "Content" })).toHaveTextContent("Changes here save as you make them.");
   });
 
+  it("sets, changes and clears From name and Reply-to, keeping a From address set elsewhere (#489)", async () => {
+    const user = userEvent.setup();
+    const withSender = {
+      ...weeklyDigest,
+      smtpProfileId: "smtp1",
+      senderIdentity: { fromName: "Movie Night", fromEmail: "films@example.com", replyTo: "alex@example.com" },
+    };
+    mockRoutes(
+      baseRoutes({
+        "/api/newsletters": jsonResponse(200, { newsletters: [withSender] }),
+        "/api/smtp-profiles": jsonResponse(200, { smtpProfiles: [primarySmtpProfile] }),
+        "/api/newsletters/n1": jsonResponse(200, { newsletter: withSender, sources: [], recipientGroups: [] }),
+        "/api/newsletters/n1/send-runs": jsonResponse(200, { sendRuns: [] }),
+      }),
+    );
+    renderPage();
+    await screen.findByText("Weekly digest");
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+
+    const delivery = await screen.findByRole("group", { name: "Delivery" });
+    const fromName = within(delivery).getByLabelText("From name (optional)");
+    const replyTo = within(delivery).getByLabelText("Reply-to (optional)");
+    expect(fromName).toHaveValue("Movie Night");
+    expect(fromName).toHaveAttribute("placeholder", "LatestArr");
+    expect(replyTo).toHaveValue("alex@example.com");
+
+    await user.clear(fromName);
+    await user.clear(replyTo);
+    await user.type(replyTo, "requests@example.com");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")).toBe(true),
+    );
+    const [, init] = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")!;
+    expect(JSON.parse((init as RequestInit).body as string).senderIdentity).toEqual({
+      fromEmail: "films@example.com",
+      replyTo: "requests@example.com",
+    });
+  });
+
+  it("offers From name and Reply-to when creating a newsletter, with the email server's defaults as placeholders", async () => {
+    const user = userEvent.setup();
+    mockRoutes(
+      baseRoutes({
+        "/api/smtp-profiles": jsonResponse(200, { smtpProfiles: [primarySmtpProfile] }),
+      }),
+    );
+    renderPage();
+    await screen.findByText("No newsletters yet");
+    await user.click(screen.getByRole("button", { name: "Add newsletter" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("From name (optional)")).toHaveAttribute("placeholder", "LatestArr");
+    expect(within(dialog).getByLabelText("Reply-to (optional)")).toHaveAttribute("placeholder", "noreply@example.com");
+  });
+
   it("falls back to advanced mode in the Details tab for a cron pattern the simple picker can't express", async () => {
     const user = userEvent.setup();
     const customSchedule = { ...weeklyDigest, scheduleCron: "*/15 * * * *" };

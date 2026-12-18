@@ -41,7 +41,7 @@ The message's `DKIM-Signature` header names the selector (`s=`) and domain (`d=`
 
 ## What LatestArr does for you
 
-- **From name** and **From email** on the email server become each message's `From`. Use an address on the domain you've authenticated.
+- **From name** and **From email** on the email server become each message's `From`. Use an address on the domain you've authenticated. A newsletter can use its own **From name** (in its **Delivery** settings), which changes only the name people see, never the sending address.
 - **One message per recipient,** never one message to the whole list, which spam filters also distrust.
 - **A plain-text version** goes with every HTML email. HTML-only mail scores worse with spam filters.
 
@@ -69,8 +69,8 @@ The link uses `PUBLIC_URL` if it's set, otherwise `WEB_ORIGIN`. What recipients 
 
 Whenever the link can't work for everyone, recipients can still **unsubscribe by replying**. Each email carries a `List-Unsubscribe` header with a `mailto:` address, so Gmail, Apple Mail and others show an Unsubscribe button that emails you "Unsubscribe". Without a link, the footer also says "Don't want these? Reply and ask to unsubscribe." LatestArr doesn't read your mail, so mark them unsubscribed on the **Recipients** page yourself, not just inactive, so it holds if they're ever added again.
 
-- **Replies go** to the newsletter's reply-to address if it has one, otherwise its From address.
-- **A `noreply@` address gets no reply option,** since nobody reads it. Use a From address someone reads.
+- **Replies go** to the newsletter's **Reply-to** (in its **Delivery** settings) if it has one, otherwise its From address.
+- **A `noreply@` address gets no reply option,** since nobody reads it. Use a From address, or a Reply-to, that someone reads.
 
 ### Publish only the unsubscribe page
 
