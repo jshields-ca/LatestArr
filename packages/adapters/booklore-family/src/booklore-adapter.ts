@@ -18,6 +18,8 @@ import {
   getEntryPermalinkHref,
   getEntrySummaryText,
   getLibraries,
+  getLibraryCatalogId,
+  getLibraryEntries,
   getRecentEntries,
   isAudiobookEntry,
   resolveOpdsUrl,
@@ -128,6 +130,8 @@ export function createBookloreFamilyAdapter(kind: string): SourceAdapter {
     kind,
     capabilities: {
       supportsMediaKinds: ["book", "audiobook"],
+      // Each library's own OPDS catalog is read when some are chosen (#543).
+      supportsLibraryChoice: true,
       supportsIncrementalSync: false,
     },
 
@@ -158,27 +162,52 @@ export function createBookloreFamilyAdapter(kind: string): SourceAdapter {
         return [];
       }
 
-      // OPDS's dedicated "recently added" feed (/api/v1/opds/recent) has no
-      // per-library variant in BookLore's documented integration surface,
-      // so libraryIds can't be honored here the way the Tautulli/Plex
-      // adapters scope per-section — this always reads the whole catalog.
-      // Newest first, page by page, back to the start of the lookback window. BookOrbit and
-      // BookLore cap a page at 100 entries.
-      const entries = await readNewest({
-        fetchPage: (offset, size) =>
-          getRecentEntries(
-            config.baseUrl,
-            config.credentials.username ?? "",
-            config.credentials.password ?? "",
-            size,
-            offset / size + 1,
+      const username = config.credentials.username ?? "";
+      const password = config.credentials.password ?? "";
+      // Newest first, page by page, back to the start of the lookback
+      // window: the whole catalog's /recent feed, or, when the newsletter
+      // reads only some libraries (#543), each chosen library's own
+      // catalog. BookOrbit and BookLore cap a page at 100 entries.
+      const read = (fetchPage: (offset: number, size: number) => Promise<OpdsEntry[]>) =>
+        readNewest({
+          fetchPage,
+          addedAt: (entry) => (entry.updated ? new Date(entry.updated) : undefined),
+          key: (entry) => String(entry.id),
+          since: params.since,
+          limit: params.limit,
+          onCapReached: params.onCapReached,
+        });
+
+      let entries: OpdsEntry[];
+      if (params.libraryIds && params.libraryIds.length > 0) {
+        const chosen = new Set(params.libraryIds);
+        // A chosen library that's since been removed is skipped.
+        const catalogs = (await getLibraries(config.baseUrl, username, password))
+          .filter((library) => chosen.has(library.id))
+          .map((library) => ({ library, catalogId: getLibraryCatalogId(library) }));
+        const unreadable = catalogs.find(({ catalogId }) => !catalogId);
+        if (unreadable) {
+          throw new Error(`Library "${unreadable.library.title}" has no catalog link LatestArr can read`);
+        }
+        const byLibrary = await Promise.all(
+          catalogs.map(({ catalogId }) =>
+            read((offset, size) =>
+              getLibraryEntries(config.baseUrl, username, password, catalogId!, size, offset / size + 1),
+            ),
           ),
-        addedAt: (entry) => (entry.updated ? new Date(entry.updated) : undefined),
-        key: (entry) => String(entry.id),
-        since: params.since,
-        limit: params.limit,
-        onCapReached: params.onCapReached,
-      });
+        );
+        // Newest first across the libraries, each book once, and no more
+        // than a fixed `limit` in all.
+        const seen = new Set<string>();
+        const time = (entry: OpdsEntry) => (entry.updated ? Date.parse(entry.updated) || 0 : 0);
+        entries = byLibrary
+          .flat()
+          .filter((entry) => !seen.has(String(entry.id)) && seen.add(String(entry.id)))
+          .sort((a, b) => time(b) - time(a))
+          .slice(0, params.limit);
+      } else {
+        entries = await read((offset, size) => getRecentEntries(config.baseUrl, username, password, size, offset / size + 1));
+      }
 
       const webUrl = resolveWebUrl(config);
       return entries

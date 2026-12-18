@@ -454,3 +454,173 @@ describe("reading past one page", () => {
     expect(pages).toEqual(["1", "2"]);
   });
 });
+
+// #543: the shape of BookOrbit's /api/v1/opds/libraries and a library's
+// /api/v1/opds/catalog?libraryId=<n>, from a BookOrbit server's real feeds
+// (titles changed). BookLore and Grimmory link libraries the same way.
+const LIBRARIES_FEED = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:dc="http://purl.org/dc/terms/"
+      xmlns:opds="http://opds-spec.org/2010/catalog"
+      xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+  <title>Libraries</title>
+  <id>urn:bookorbit:libraries</id>
+  <updated>2026-12-18T17:59:46.853Z</updated>
+  <link rel="self" href="/api/v1/opds/libraries" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+<entry>
+  <title>Books</title>
+  <id>urn:bookorbit:library:1</id>
+  <updated>2026-12-18T17:59:46.853Z</updated>
+  <content type="text">5295 books</content>
+  <link rel="subsection" href="/api/v1/opds/catalog?libraryId=1" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+</entry>
+<entry>
+  <title>Comics</title>
+  <id>urn:bookorbit:library:4</id>
+  <updated>2026-12-18T17:59:46.853Z</updated>
+  <content type="text">1000 books</content>
+  <link rel="subsection" href="/api/v1/opds/catalog?libraryId=4" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+</entry>
+<entry>
+  <title>Audiobooks</title>
+  <id>urn:bookorbit:library:5</id>
+  <updated>2026-12-18T17:59:46.853Z</updated>
+  <content type="text">560 books</content>
+  <link rel="subsection" href="/api/v1/opds/catalog?libraryId=5" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+</entry>
+</feed>`;
+
+function catalogEntry(id: number, title: string, updated: string, type = "application/epub+zip") {
+  return `<entry>
+  <title>${title}</title>
+  <id>urn:bookorbit:book:${id}</id>
+  <updated>${updated}</updated>
+  <author><name>An Author</name></author>
+  <content type="text"/>
+  <link rel="http://opds-spec.org/image" href="/api/v1/opds/${id}/cover?t=1.abc" type="image/jpeg"/>
+  <link rel="http://opds-spec.org/acquisition" href="/api/v1/opds/${id}/download?fileId=${id}" type="${type}" title="EPUB"/>
+</entry>`;
+}
+
+function catalogFeed(libraryId: string, entries: string[]) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+  <title>Catalog</title>
+  <id>urn:bookorbit:catalog:libraryId:${libraryId}</id>
+  <updated>2026-12-18T18:02:20.315Z</updated>
+  <opensearch:totalResults>${entries.length}</opensearch:totalResults>
+  <link rel="self" href="/api/v1/opds/catalog?libraryId=${libraryId}&amp;page=1&amp;size=100" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+${entries.join("\n")}
+</feed>`;
+}
+
+describe("choosing libraries (#543)", () => {
+  const since = new Date("2026-12-11T00:00:00Z");
+  const catalogs: Record<string, string[]> = {
+    "1": [
+      catalogEntry(5876, "New Novel", "2026-12-17T19:54:31.823Z"),
+      catalogEntry(5865, "Another New Novel", "2026-12-15T19:52:15.944Z"),
+      catalogEntry(5001, "Old Novel", "2026-09-09T19:52:15.939Z"),
+    ],
+    "4": [catalogEntry(6100, "New Comic", "2026-12-16T10:00:00Z", "application/vnd.comicbook+zip")],
+    "5": [catalogEntry(7000, "New Audiobook", "2026-12-14T10:00:00Z", "audio/mp4")],
+  };
+
+  function serveBookOrbit() {
+    mockFetch.mockImplementation(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/v1/opds/libraries") return xmlResponse(LIBRARIES_FEED);
+      if (url.pathname === "/api/v1/opds/catalog") {
+        const id = url.searchParams.get("libraryId")!;
+        return xmlResponse(catalogFeed(id, url.searchParams.get("page") === "1" ? (catalogs[id] ?? []) : []));
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+  }
+  const requested = () => mockFetch.mock.calls.map(([input]) => new URL(String(input)));
+
+  it("lets a newsletter choose libraries", () => {
+    expect(bookOrbitAdapter.capabilities.supportsLibraryChoice).toBe(true);
+  });
+
+  it("reads only the chosen libraries' catalogs, newest first, back to the window", async () => {
+    serveBookOrbit();
+    const items = await bookOrbitAdapter.fetchRecentItems(config, {
+      since,
+      libraryIds: ["urn:bookorbit:library:1", "urn:bookorbit:library:5"],
+    });
+
+    expect(items.map((item) => item.title)).toEqual(["New Novel", "Another New Novel", "New Audiobook"]);
+    expect(items.find((item) => item.title === "New Audiobook")?.kind).toBe("audiobook");
+    const catalogIds = requested()
+      .filter((url) => url.pathname === "/api/v1/opds/catalog")
+      .map((url) => url.searchParams.get("libraryId"));
+    expect(new Set(catalogIds)).toEqual(new Set(["1", "5"]));
+    expect(requested().some((url) => url.pathname === "/api/v1/opds/recent")).toBe(false);
+  });
+
+  it("reads /recent, as before, when no library is chosen", async () => {
+    mockFetch.mockResolvedValueOnce(xmlResponse(RECENT_FEED));
+    await bookOrbitAdapter.fetchRecentItems(config, { since: new Date("2026-01-10T00:00:00Z"), libraryIds: [] });
+    expect(requested().map((url) => url.pathname)).toEqual(["/api/v1/opds/recent"]);
+  });
+
+  it("skips a chosen library that's no longer there", async () => {
+    serveBookOrbit();
+    const items = await bookOrbitAdapter.fetchRecentItems(config, {
+      since,
+      libraryIds: ["urn:bookorbit:library:4", "urn:bookorbit:library:99"],
+    });
+    expect(items.map((item) => item.title)).toEqual(["New Comic"]);
+  });
+
+  it("reads nothing when none of the chosen libraries is left", async () => {
+    serveBookOrbit();
+    const items = await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:99"] });
+    expect(items).toEqual([]);
+  });
+
+  it("builds every catalog request on the source's own address, whatever the feed links to", async () => {
+    mockFetch.mockImplementation(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/v1/opds/libraries") {
+        return xmlResponse(
+          LIBRARIES_FEED.replace("/api/v1/opds/catalog?libraryId=1", "https://evil.example/api/v1/opds/catalog?libraryId=1"),
+        );
+      }
+      return xmlResponse(catalogFeed("1", []));
+    });
+    await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:1"] });
+    expect(requested().every((url) => url.origin === "http://booklore.local:6060")).toBe(true);
+  });
+
+  it("fails, naming it, when a chosen library has no catalog link", async () => {
+    mockFetch.mockResolvedValue(
+      xmlResponse(LIBRARIES_FEED.replace("/api/v1/opds/catalog?libraryId=5", "/api/v1/opds/something-else")),
+    );
+    await expect(
+      bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:5"] }),
+    ).rejects.toThrow('Library "Audiobooks" has no catalog link LatestArr can read');
+  });
+
+  it("pages a big library until it reaches older books", async () => {
+    const newest = Date.parse("2026-12-17T00:00:00Z");
+    mockFetch.mockImplementation(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/v1/opds/libraries") return xmlResponse(LIBRARIES_FEED);
+      const page = Number(url.searchParams.get("page"));
+      const size = Number(url.searchParams.get("size"));
+      // An hour apart, newest first: 150 inside the window, then older ones.
+      const entries = Array.from({ length: size }, (_, i) => (page - 1) * size + i).map((n) =>
+        catalogEntry(10000 - n, `Comic ${n}`, new Date(newest - n * 3_600_000).toISOString()),
+      );
+      return xmlResponse(catalogFeed("4", entries));
+    });
+    const items = await bookOrbitAdapter.fetchRecentItems(config, {
+      since: new Date(newest - 149.5 * 3_600_000),
+      libraryIds: ["urn:bookorbit:library:4"],
+    });
+    expect(items).toHaveLength(150);
+    expect(requested().filter((url) => url.pathname === "/api/v1/opds/catalog")).toHaveLength(2);
+  });
+});
