@@ -1,6 +1,6 @@
 import { type Db, users } from "@latestarr/db";
 import { eq, sql } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { hashPassword, verifyDummyPassword, verifyPassword } from "../../auth/password.js";
 import {
@@ -14,10 +14,13 @@ import {
 import {
   createSession,
   deleteSession,
+  deleteUserSessionById,
   deleteUserSessions,
   getSessionUser,
+  listUserSessions,
   SESSION_COOKIE,
 } from "../../auth/session.js";
+import { readUserPreferences, userPreferencesPatchSchema } from "../../user-preferences.js";
 import { parseBody } from "../validate.js";
 import { hasOidcIdentity } from "../../auth/oidc-user.js";
 
@@ -26,8 +29,8 @@ export const MIN_PASSWORD_LENGTH = 12;
 type SelectedUser = typeof users.$inferSelect;
 
 function sanitizeUser(user: SelectedUser) {
-  const { passwordHash: _passwordHash, ...safe } = user;
-  return safe;
+  const { passwordHash: _passwordHash, preferences, ...safe } = user;
+  return { ...safe, preferences: readUserPreferences(preferences) };
 }
 
 function stringHeader(value: string | string[] | undefined): string | undefined {
@@ -49,6 +52,8 @@ const loginSchema = z.object({
 
 const updateMeSchema = z.object({
   displayName: z.string().trim().min(1).optional(),
+  // Your own settings (#496); only the ones sent change.
+  preferences: userPreferencesPatchSchema.optional(),
   currentPassword: z.string().min(1).optional(),
   newPassword: z
     .string()
@@ -282,12 +287,21 @@ export function registerAuthRoutes(
 
     const body = parseBody(updateMeSchema, request.body, reply);
     if (!body) return reply;
-    const { displayName, currentPassword, newPassword } = body;
+    const { displayName, currentPassword, newPassword, preferences } = body;
 
-    const updates: { displayName?: string; passwordHash?: string; mustChangePassword?: boolean } = {};
+    const updates: {
+      displayName?: string;
+      passwordHash?: string;
+      mustChangePassword?: boolean;
+      preferences?: Record<string, unknown>;
+    } = {};
 
     if (displayName !== undefined) {
       updates.displayName = displayName;
+    }
+
+    if (preferences !== undefined && Object.keys(preferences).length > 0) {
+      updates.preferences = { ...readUserPreferences(currentUser.preferences), ...preferences };
     }
 
     if (currentPassword !== undefined || newPassword !== undefined) {
@@ -324,9 +338,59 @@ export function registerAuthRoutes(
       await deleteUserSessions(db, currentUser.id, token);
       clearResetTokens(db, currentUser.id);
     }
-    const changed = [updates.displayName !== undefined && "display name", updates.passwordHash && "password"].filter(Boolean);
-    request.log.info({ userId: currentUser.id }, `${currentUser.email} changed their ${changed.join(" and ")}`);
+    const changed = [
+      updates.displayName !== undefined && "display name",
+      updates.passwordHash && "password",
+      updates.preferences && "own settings",
+    ].filter(Boolean);
+    // Hiding an update notice isn't worth a log line of its own.
+    const onlyDismissed = !updates.displayName && !updates.passwordHash && Object.keys(preferences ?? {}).every((key) => key === "dismissedUpdate");
+    if (!onlyDismissed) {
+      request.log.info({ userId: currentUser.id }, `${currentUser.email} changed their ${changed.join(" and ")}`);
+    }
 
     return reply.send({ user: sanitizeUser(updated!) });
+  });
+
+  // Where you're signed in (#496): each browser or device with a session
+  // that hasn't expired, and a way to sign any of them out.
+  async function signedIn(request: FastifyRequest, reply: FastifyReply) {
+    const token = request.cookies[SESSION_COOKIE];
+    const user = token ? await getSessionUser(db, token) : null;
+    if (!token || !user) {
+      void reply.code(401).send({ error: "Not authenticated" });
+      return null;
+    }
+    return { token, user };
+  }
+
+  app.get("/auth/sessions", async (request, reply) => {
+    const session = await signedIn(request, reply);
+    if (!session) return reply;
+    return reply.send({ sessions: await listUserSessions(db, session.user.id, session.token) });
+  });
+
+  app.post("/auth/sessions/sign-out-others", async (request, reply) => {
+    const session = await signedIn(request, reply);
+    if (!session) return reply;
+    const count = await deleteUserSessions(db, session.user.id, session.token);
+    const message = `${session.user.email} signed out everywhere else (${count} ${count === 1 ? "session" : "sessions"})`;
+    request.log.info({ userId: session.user.id }, message);
+    return reply.send({ signedOut: count });
+  });
+
+  app.delete<{ Params: { id: string } }>("/auth/sessions/:id", async (request, reply) => {
+    const session = await signedIn(request, reply);
+    if (!session) return reply;
+    const current = (await listUserSessions(db, session.user.id, session.token)).find((row) => row.current);
+    if (current?.id === request.params.id) {
+      return reply.code(400).send({ error: "To sign out here, use Sign out." });
+    }
+    if (!(await deleteUserSessionById(db, session.user.id, request.params.id))) {
+      return reply.code(404).send({ error: "That sign-in has already ended." });
+    }
+    const message = `${session.user.email} signed out one of their other sessions`;
+    request.log.info({ userId: session.user.id }, message);
+    return reply.code(204).send();
   });
 }

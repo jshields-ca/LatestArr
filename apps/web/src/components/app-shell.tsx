@@ -1,35 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent, MouseEvent, ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { ChevronDown, LogOut, Menu, Pencil, Sparkles, Star } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { Logo } from "@/components/logo";
 import { UpdateDialog, UpdateMarker, useAdminUpdate, VersionLabel } from "@/components/update-notice";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { EditProfileDialog } from "@/components/edit-profile-dialog";
+import { ThemeSync, ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { SaveActions } from "@/components/ui/save-actions";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
-import { ApiError, getAuthProviders, getVersion, startSsoLink, unlinkSso, updateCurrentUser } from "@/lib/api";
+import { getVersion } from "@/lib/api";
 import { navGroups, navItems } from "@/lib/nav-items";
 import { ssoMessage, takeSsoOutcome } from "@/lib/sso";
 import { hasRole, ROLE_LABELS } from "@/lib/roles";
 import { cn } from "@/lib/utils";
-import { askToDiscard, guardClose, hasUnsavedChanges, saveShortcutRef, useUnsavedChanges } from "@/lib/unsaved-changes";
-import { confirmAction } from "@/components/confirm-dialog";
+import { askToDiscard, hasUnsavedChanges } from "@/lib/unsaved-changes";
 
 const REPO_URL = "https://github.com/jshields-ca/LatestArr";
 const LICENSE_URL = "https://github.com/jshields-ca/LatestArr/blob/main/LICENSE";
@@ -210,178 +199,6 @@ function AppFooter() {
         </div>
       </div>
     </footer>
-  );
-}
-
-// Opened from the account menu (header) or the phone menu, so they hold
-// its open state: a dialog inside the menu's popover would close with it.
-function EditProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { user, refresh } = useAuth();
-  const [displayName, setDisplayName] = useState(user?.displayName ?? "");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ssoAvailable, setSsoAvailable] = useState(false);
-  const [ssoBusy, setSsoBusy] = useState(false);
-
-  // Each opening starts from the current values. Only the moment it opens
-  // counts: a refreshed user while it's open mustn't wipe what's typed.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (open && !wasOpen.current) {
-      getAuthProviders()
-        .then((providers) => setSsoAvailable(providers.oidc))
-        .catch(() => setSsoAvailable(false));
-      setDisplayName(user?.displayName ?? "");
-      setCurrentPassword("");
-      setNewPassword("");
-      setError(null);
-    }
-    wasOpen.current = open;
-  });
-
-  // Linking goes to the identity provider and back (#317).
-  async function handleLinkSso() {
-    setSsoBusy(true);
-    setError(null);
-    try {
-      const { url } = await startSsoLink();
-      window.location.assign(url);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't start linking SSO.");
-      setSsoBusy(false);
-    }
-  }
-
-  async function handleUnlinkSso() {
-    const confirmed = await confirmAction({
-      title: "Unlink SSO?",
-      description: "You'll sign in with your password until you link it again.",
-      confirmLabel: "Unlink",
-    });
-    if (!confirmed) return;
-    setSsoBusy(true);
-    setError(null);
-    try {
-      await unlinkSso();
-      await refresh();
-      toast({ variant: "success", title: "SSO unlinked" });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't unlink SSO.");
-    } finally {
-      setSsoBusy(false);
-    }
-  }
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    if ((currentPassword || newPassword) && !(currentPassword && newPassword)) {
-      setError("Enter both your current password and a new password to change it.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await updateCurrentUser({
-        displayName: displayName || undefined,
-        currentPassword: currentPassword || undefined,
-        newPassword: newPassword || undefined,
-      });
-      await refresh();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const dirty = displayName !== (user?.displayName ?? "") || currentPassword !== "" || newPassword !== "";
-  useUnsavedChanges(open && dirty);
-
-  return (
-    <Dialog open={open} onOpenChange={guardClose(dirty, onOpenChange)}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit profile</DialogTitle>
-          <DialogDescription>Update your display name or change your password.</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={handleSubmit} ref={saveShortcutRef} noValidate>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="profile-display-name">Display name</Label>
-            <Input
-              id="profile-display-name"
-              required
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="profile-current-password">Current password (to change password)</Label>
-            <Input
-              id="profile-current-password"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="profile-new-password">New password</Label>
-            <Input
-              id="profile-new-password"
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-
-          <DialogFooter>
-            <SaveActions dirty={dirty} saving={submitting} />
-          </DialogFooter>
-        </form>
-
-        {ssoAvailable ? (
-          <div className="flex flex-col gap-2 border-t border-border pt-4">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Single sign-on</span>
-              <p className="text-xs text-muted-foreground">
-                {user?.ssoLinked
-                  ? "Linked: you can sign in with SSO."
-                  : "Link your SSO account to sign in with it. You'll sign in at your identity provider and come back here."}
-              </p>
-            </div>
-            <div>
-              {user?.ssoLinked ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleUnlinkSso()}
-                  disabled={ssoBusy || !user.hasPassword}
-                  title={user.hasPassword ? undefined : "This account signs in only with SSO"}
-                >
-                  Unlink SSO
-                </Button>
-              ) : (
-                <Button type="button" variant="outline" size="sm" onClick={() => void handleLinkSso()} disabled={ssoBusy}>
-                  Link SSO
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -572,6 +389,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <ThemeSync />
       {/* First in the tab order and shown only once focused, so keyboard
           users don't tab through the header and menu on every page. */}
       <a

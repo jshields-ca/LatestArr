@@ -16,6 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   resetUpdateStatusCache();
   window.localStorage.clear();
+  preferences = {};
 });
 
 afterEach(() => {
@@ -27,7 +28,8 @@ function jsonResponse(status: number, body: unknown) {
   return { status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) };
 }
 
-const user = (role: string) => ({ id: "u1", email: "a@example.com", displayName: "A", role, isActive: true });
+let preferences: Record<string, unknown> = {};
+const user = (role: string) => ({ id: "u1", email: "a@example.com", displayName: "A", role, isActive: true, preferences });
 
 const available = (security = false) => ({
   enabled: true,
@@ -43,7 +45,11 @@ const available = (security = false) => ({
 });
 
 function renderWith(role: string, update: unknown, children = <div>Page content</div>) {
-  fetchMock.mockImplementation((url: string) => {
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/auth/me" && init?.method === "PATCH") {
+      preferences = { ...preferences, ...(JSON.parse(String(init.body)) as { preferences: object }).preferences };
+      return Promise.resolve(jsonResponse(200, { user: user(role) }));
+    }
     if (url === "/api/auth/me") return Promise.resolve(jsonResponse(200, { user: user(role) }));
     if (url === "/api/version") return Promise.resolve(jsonResponse(200, { version: "0.13.1" }));
     if (url === "/api/update") return Promise.resolve(jsonResponse(200, update));
@@ -100,10 +106,30 @@ describe("update notice", () => {
 
     expect(within(sidebar()).queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("latestarr:update-dismissed:u1")).toBe("0.13.2");
+    // Saved to the account too, so it holds in other browsers (#496).
+    await vi.waitFor(() => expect(preferences).toEqual({ dismissedUpdate: "0.13.2" }));
     // The version still opens the dialog, without the hide button.
     await actor.click(within(sidebar()).getByRole("button", { name: "v0.13.1" }));
     const dialog = await screen.findByRole("dialog", { name: "LatestArr 0.13.2 is out" });
     expect(within(dialog).queryByRole("button", { name: "Hide until the next release" })).not.toBeInTheDocument();
+  });
+
+  it("stays hidden in a browser where the account dismissed it (#496)", async () => {
+    preferences = { dismissedUpdate: "0.13.2" };
+    renderWith("admin", available());
+    await within(sidebar()).findByRole("button", { name: "v0.13.1" });
+    expect(within(sidebar()).queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
+  });
+
+  it("leaves out ordinary notices for an admin who turned them off, but not a security one", async () => {
+    preferences = { updateNotices: false };
+    const { unmount } = renderWith("admin", available());
+    await within(sidebar()).findByRole("button", { name: "v0.13.1" });
+    expect(within(sidebar()).queryByRole("button", { name: /Update available/ })).not.toBeInTheDocument();
+    unmount();
+    resetUpdateStatusCache();
+    renderWith("admin", available(true));
+    expect(await within(sidebar()).findByRole("button", { name: /Security update/ })).toBeInTheDocument();
   });
 
   it("comes back for a newer release than the one dismissed", async () => {
@@ -138,7 +164,8 @@ describe("update notice", () => {
     renderWith("admin", { enabled: false, current: "0.13.1", latest: null, updateAvailable: false, checkedAt: null });
     await actor.click(await within(sidebar()).findByRole("button", { name: "v0.13.1" }));
     const dialog = await screen.findByRole("dialog", { name: "The update check is off" });
-    expect(dialog).toHaveTextContent("LATESTARR_UPDATE_CHECK is set to false");
+    expect(dialog).toHaveTextContent("LATESTARR_UPDATE_CHECK=false");
+    expect(within(dialog).getByRole("link", { name: "App settings" })).toHaveAttribute("href", "/settings");
     expect(within(dialog).getByRole("definition")).toHaveTextContent("0.13.1");
     expect(dialog).not.toHaveTextContent("Last checked");
   });

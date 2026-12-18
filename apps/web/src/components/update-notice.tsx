@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { ArrowUpRight, CircleCheck, CircleOff, CloudOff, ShieldAlert } from "lucide-react";
 
 import { useHasRole, useOptionalAuth } from "@/components/auth-provider";
@@ -64,7 +65,11 @@ function CheckResult({ status }: { status: UpdateStatus }) {
         <DialogDescription>
           {state === "off" ? (
             <>
-              <code className="font-mono text-xs">LATESTARR_UPDATE_CHECK</code> is set to false, so
+              It's turned off in{" "}
+              <Link to="/settings" className="underline underline-offset-4">
+                App settings
+              </Link>{" "}
+              or with <code className="font-mono text-xs">LATESTARR_UPDATE_CHECK=false</code>, so
               LatestArr doesn't ask GitHub about new releases.
             </>
           ) : state === "current" ? (
@@ -105,8 +110,9 @@ export function UpdateDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const user = useOptionalAuth()?.user ?? null;
-  const dismissed = useDismissedUpdate(user?.id);
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+  const dismissed = useDismissedUpdate(user);
   const latest = status.updateAvailable ? status.latest : null;
 
   let body;
@@ -166,7 +172,7 @@ export function UpdateDialog({
               type="button"
               variant="outline"
               onClick={() => {
-                dismissUpdate(user.id, latest.version);
+                dismissUpdate(user, latest.version, auth?.refresh);
                 onOpenChange(false);
               }}
             >
@@ -187,10 +193,10 @@ export function useAdminUpdate() {
   const isAdmin = useHasRole("admin");
   const user = useOptionalAuth()?.user ?? null;
   const status = useUpdateStatus(isAdmin && user !== null);
-  const dismissed = useDismissedUpdate(user?.id);
+  const dismissed = useDismissedUpdate(user);
   const [open, setOpen] = useState(false);
   if (!isAdmin || !status) return null;
-  const notice = showsNotice(status, dismissed);
+  const notice = showsNotice(status, dismissed, user?.preferences?.updateNotices ?? true);
   return { status, notice, security: notice && Boolean(status.latest?.security), open, setOpen };
 }
 
@@ -245,7 +251,7 @@ export function SecurityUpdateBanner() {
   const isAdmin = useHasRole("admin");
   const user = useOptionalAuth()?.user ?? null;
   const status = useUpdateStatus(isAdmin && user !== null);
-  const dismissed = useDismissedUpdate(user?.id);
+  const dismissed = useDismissedUpdate(user);
   const [open, setOpen] = useState(false);
 
   if (!status?.latest || !showsNotice(status, dismissed) || !status.latest.security) return null;

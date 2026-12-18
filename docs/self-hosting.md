@@ -281,7 +281,7 @@ You can't deactivate, delete or change the role of your own account, and the las
 
 ## App settings
 
-Admins can change settings for the whole install on the **App settings** page, under **System** in the sidebar. Each person's own name and password stay under **Edit profile**, in the menu with your name.
+Admins can change settings for the whole install on the **App settings** page, under **System** in the sidebar. Settings that are only yours are under [Edit profile](#your-own-settings).
 
 - **Check for new releases:** see [What LatestArr connects to](#what-latestarr-connects-to). If `LATESTARR_UPDATE_CHECK` is set, it wins, and the switch is locked and says so.
 - **Stay signed in for:** how long before people have to sign in again. The default is 30 days, and it can be set from 1 to 365. A change applies to new sign-ins.
@@ -289,6 +289,15 @@ Admins can change settings for the whole install on the **App settings** page, u
 - **System email:** the email server for password reset links. It used to be on the Email servers page.
 
 Each change is recorded on the **Logs** page with who made it. Settings that decide who LatestArr trusts (`ENCRYPTION_KEY`, `WEB_ORIGIN`, `TRUST_PROXY`, `PUBLIC_URL`, `OIDC_*` and the rest) stay in the environment only, so a stolen admin session can't change them.
+
+## Your own settings
+
+Everyone can change their own settings under **Edit profile**, in the menu with your name in the header. They're saved to your account, so they follow you to any browser you sign in on.
+
+- **Profile:** your display name, password and SSO link. A new password signs you out everywhere else.
+- **Display:** the theme (dark, light, or match your device), the time zone dates are shown in, and a 12-hour or 24-hour clock. These only change how the app shows dates to you. Each newsletter keeps its own time zone for sending.
+- **Update notices** (admins): turn off the notice when a new release is out. A security release is still shown. Hiding a notice until the next release also holds in every browser.
+- **Sign-ins:** each browser or device you're signed in on, when it was last used, and the address it signed in from. Sign out one you don't recognize, or choose **Sign out everywhere else**, then change your password.
 
 ## Locked out?
 

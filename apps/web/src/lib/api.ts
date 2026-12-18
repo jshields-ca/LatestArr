@@ -62,6 +62,34 @@ export interface AuthUser {
   ssoLinked?: boolean;
   /** There's a password to sign in with, without SSO. */
   hasPassword?: boolean;
+  /** Settings that are only this person's (#496). Missing from an older server. */
+  preferences?: UserPreferences;
+}
+
+export type ThemePreference = "dark" | "light" | "system";
+
+export interface UserPreferences {
+  /** null: not chosen yet, so each browser keeps its own. */
+  theme: ThemePreference | null;
+  /** null: the browser's own time zone. */
+  timeZone: string | null;
+  timeFormat: "auto" | "12h" | "24h";
+  /** For admins: show the update notice. A security release shows either way. */
+  updateNotices: boolean;
+  /** The release whose notice this person hid. */
+  dismissedUpdate: string | null;
+}
+
+/** One place this person is signed in (#496). */
+export interface SignedInSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  /** The browser making the request. */
+  current: boolean;
 }
 
 export interface ManagedUser {
@@ -220,11 +248,24 @@ export function updateCurrentUser(input: {
   displayName?: string;
   currentPassword?: string;
   newPassword?: string;
+  preferences?: Partial<UserPreferences>;
 }): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>("/auth/me", {
     method: "PATCH",
     body: JSON.stringify(input),
   });
+}
+
+export function getSessions(): Promise<{ sessions: SignedInSession[] }> {
+  return apiFetch<{ sessions: SignedInSession[] }>("/auth/sessions");
+}
+
+export function signOutSession(id: string): Promise<void> {
+  return apiFetch<void>(`/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function signOutOtherSessions(): Promise<{ signedOut: number }> {
+  return apiFetch<{ signedOut: number }>("/auth/sessions/sign-out-others", { method: "POST" });
 }
 
 export function login(email: string, password: string): Promise<{ user: AuthUser }> {
