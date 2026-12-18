@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -23,6 +25,9 @@ interface ScheduleFieldProps {
   onTimezoneChange: (timezone: string) => void;
   disabled?: boolean;
   idPrefix: string;
+  /** Shown in place of the "Schedule" label, such as a panel's own heading,
+   * so the panel doesn't say "Schedule" twice (#512). */
+  heading?: ReactNode;
 }
 
 export function ScheduleField({
@@ -36,11 +41,12 @@ export function ScheduleField({
   onTimezoneChange,
   disabled,
   idPrefix,
+  heading,
 }: ScheduleFieldProps) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <Label>Schedule</Label>
+      <div className="flex items-center justify-between gap-3">
+        {heading ?? <Label>Schedule</Label>}
         <button
           type="button"
           onClick={() => onModeChange(mode === "simple" ? "advanced" : "simple")}

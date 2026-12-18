@@ -351,3 +351,70 @@ describe("auth gating", () => {
     expect(response.statusCode).toBe(401);
   });
 });
+
+describe("newsletters list summary (#512)", () => {
+  it("counts sources and the people a send would reach, and gives the next and last send", async () => {
+    const { newsletterSources, newsletterRecipientGroups, recipientGroupMembers, recipients, sendRuns } = await import(
+      "@latestarr/db"
+    );
+    const created = await app.inject(
+      authed({ method: "POST", url: "/api/newsletters", payload: { name: "Weekly", scheduleCron: "0 9 * * 1" } }),
+    );
+    const id = created.json().newsletter.id as string;
+    const idle = await app.inject(
+      authed({ method: "POST", url: "/api/newsletters", payload: { name: "Idle", scheduleCron: "0 9 * * 1" } }),
+    );
+    const idleId = idle.json().newsletter.id as string;
+    await app.inject(authed({ method: "PATCH", url: `/api/newsletters/${idleId}`, payload: { isEnabled: false } }));
+
+    const sourceId = await createSourceConnection();
+    const family = await createRecipientGroup();
+    const friends = (
+      await app.inject(authed({ method: "POST", url: "/api/recipient-groups", payload: { name: "Friends" } }))
+    ).json().group.id as string;
+    await db.insert(newsletterSources).values({ newsletterId: id, sourceConnectionId: sourceId });
+    await db.insert(newsletterRecipientGroups).values([
+      { newsletterId: id, groupId: family },
+      { newsletterId: id, groupId: friends },
+    ]);
+    const people = await db
+      .insert(recipients)
+      .values([
+        { email: "both@example.com" },
+        { email: "one@example.com" },
+        { email: "paused@example.com", isActive: false },
+        { email: "gone@example.com", unsubscribedAt: new Date() },
+      ])
+      .returning();
+    await db.insert(recipientGroupMembers).values([
+      // In both groups, counted once.
+      { recipientId: people[0]!.id, groupId: family },
+      { recipientId: people[0]!.id, groupId: friends },
+      { recipientId: people[1]!.id, groupId: friends },
+      { recipientId: people[2]!.id, groupId: family },
+      { recipientId: people[3]!.id, groupId: family },
+    ]);
+    await db.insert(sendRuns).values([
+      { newsletterId: id, status: "success", startedAt: new Date("2026-12-01T09:00:00Z"), recipientCount: 2, itemCountIncluded: 3 },
+      { newsletterId: id, status: "failed", startedAt: new Date("2026-12-08T09:00:00Z"), recipientCount: 2, itemCountIncluded: 3 },
+    ]);
+
+    const response = await app.inject(authed({ method: "GET", url: "/api/newsletters" }));
+    const byName = Object.fromEntries(
+      (response.json().newsletters as { name: string; summary: Record<string, unknown> }[]).map((n) => [n.name, n.summary]),
+    );
+
+    expect(byName.Weekly).toMatchObject({
+      sourceCount: 1,
+      recipientCount: 2,
+      lastRun: { status: "failed", startedAt: "2026-12-08T09:00:00.000Z", recipientCount: 2, itemCountIncluded: 3 },
+    });
+    const next = new Date(byName.Weekly!.nextSendAt as string);
+    expect(next.getTime()).toBeGreaterThan(Date.now());
+    expect(next.getUTCDay()).toBe(1);
+    expect(next.getUTCHours()).toBe(9);
+
+    // Paused: no next send. Nothing linked, never sent.
+    expect(byName.Idle).toEqual({ sourceCount: 0, recipientCount: 0, nextSendAt: null, lastRun: null });
+  });
+});

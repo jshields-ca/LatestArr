@@ -622,6 +622,17 @@ export interface Newsletter {
   skipWhenEmpty: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Only on the newsletters list (#512); a newsletter just saved has none. */
+  summary?: NewsletterSummary;
+}
+
+export interface NewsletterSummary {
+  sourceCount: number;
+  /** Active, subscribed people across its groups, each counted once. */
+  recipientCount: number;
+  /** Null when paused, or when the schedule has no next time. */
+  nextSendAt: string | null;
+  lastRun: Pick<SendRun, "id" | "status" | "startedAt" | "finishedAt" | "itemCountIncluded" | "recipientCount"> | null;
 }
 
 export interface CreateNewsletterInput {

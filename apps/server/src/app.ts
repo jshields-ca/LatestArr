@@ -157,8 +157,15 @@ export async function buildApp(
   // Generous global default (this is a low-traffic admin tool, not a
   // public API, so the limit exists to blunt abuse/bugs, not to throttle
   // normal use); auth routes get a much stricter per-route override below
-  // since they're the realistic brute-force target.
-  await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
+  // since they're the realistic brute-force target. Only the API counts:
+  // the web app's own files (scripts, styles, fonts, the page itself) are
+  // static, and counting them let a few quick reloads hit the limit and
+  // show a raw JSON error page (#512).
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: "1 minute",
+    allowList: (request) => !request.url.startsWith("/api/"),
+  });
 
   // Same-origin check on every mutating request (see require-same-origin.ts
   // for why this is the CSRF defense here instead of a token).

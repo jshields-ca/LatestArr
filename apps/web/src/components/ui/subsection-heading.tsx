@@ -9,9 +9,11 @@ import { cn } from "@/lib/utils";
  * "Send history", "Delivery", and "Port & encryption". These used to just
  * be `text-sm font-medium` — the same weight as plenty of other bolded
  * body text nearby (a list row's own name, a SettingRow label), which is
- * exactly why they didn't read as a deliberate hierarchy tier. This is a
- * small uppercase "eyebrow" treatment instead, distinct from both the
- * headings above it and from bold body copy around it.
+ * exactly why they didn't read as a deliberate hierarchy tier. It was an
+ * all-caps "eyebrow" for a while; the #512 review found those caps read as
+ * shouting and slowed scanning, so it's sentence case now, set semibold in
+ * the full text colour so it still stands apart from the muted help text
+ * and ordinary labels around it.
  *
  * Deliberately a `<p>`, not an `<h3>` — these sit directly under a page's
  * `<h1>` with no `<h2>` in between in most places they're used (see the
@@ -21,7 +23,7 @@ import { cn } from "@/lib/utils";
 export function SubsectionHeading({ className, children, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={cn("text-xs font-semibold uppercase tracking-wide text-muted-foreground", className)}
+      className={cn("text-sm font-semibold text-foreground", className)}
       {...props}
     >
       {children}

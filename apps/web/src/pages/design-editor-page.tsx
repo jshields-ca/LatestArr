@@ -298,7 +298,7 @@ function NarrowViewSwitch({ view, onChange, optionsLabel }: { view: NarrowView; 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-3 border-t border-border pt-3 first:border-t-0 first:pt-0">
-      <legend className="float-left mb-1 w-full text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <legend className="float-left mb-1 w-full text-sm font-semibold">
         {title}
       </legend>
       {children}

@@ -27,16 +27,53 @@ const STATUS_LABEL: Record<SendRun["status"], string> = {
   skipped: "Skipped (nothing new)",
 };
 
-export function isEmptySendRun(run: SendRun): boolean {
+/** The parts of a send its status badge reads. */
+type RunStatusFields = Pick<SendRun, "status" | "itemCountIncluded" | "recipientCount">;
+
+export function isEmptySendRun(run: RunStatusFields): boolean {
   return run.status === "success" && (run.itemCountIncluded === 0 || run.recipientCount === 0);
 }
 
-export function sendRunBadgeVariant(run: SendRun): BadgeVariant {
+export function sendRunBadgeVariant(run: RunStatusFields): BadgeVariant {
   if (isEmptySendRun(run)) return "warning";
   return STATUS_VARIANT[run.status];
 }
 
-export function sendRunBadgeLabel(run: SendRun): string {
+export function sendRunBadgeLabel(run: RunStatusFields): string {
   if (isEmptySendRun(run)) return "Sent (empty)";
   return STATUS_LABEL[run.status];
+}
+
+// Why a send to someone failed, in plain words (#512). The mail server's
+// own message stays alongside, so nothing is hidden; this only says what
+// it usually means and where to look. Null when it isn't one we know.
+const SEND_ERROR_EXPLANATIONS: { test: RegExp; explain: string }[] = [
+  {
+    test: /ECONNREFUSED/,
+    explain: "LatestArr couldn't connect to the email server: it refused the connection. Check its host and port.",
+  },
+  {
+    test: /ENOTFOUND|EAI_AGAIN|getaddrinfo/,
+    explain: "LatestArr couldn't find the email server's address. Check its host name.",
+  },
+  {
+    test: /ETIMEDOUT|ESOCKET.*timeout|timed? ?out|Greeting never received/i,
+    explain: "The email server didn't answer in time. Check its host and port, and that LatestArr can reach it.",
+  },
+  {
+    test: /EAUTH|Invalid login|authentication|\b535\b|\b534\b|Username and Password not accepted/i,
+    explain: "The email server didn't accept the sign-in. Check the email server's username and password.",
+  },
+  {
+    test: /wrong version number|certificate|self[- ]signed|SSL|TLS|STARTTLS/i,
+    explain: "The secure connection to the email server failed. Check that its port and encryption setting match.",
+  },
+  {
+    test: /\b55[0-4]\b|mailbox|recipient (address )?rejected|no such user|user unknown/i,
+    explain: "The email server refused this address.",
+  },
+];
+
+export function explainSendError(error: string): string | null {
+  return SEND_ERROR_EXPLANATIONS.find(({ test }) => test.test(error))?.explain ?? null;
 }
