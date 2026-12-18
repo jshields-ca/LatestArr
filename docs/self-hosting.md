@@ -231,7 +231,7 @@ LatestArr only connects out to what you set up, plus one check of its own:
 - **Your email servers**, to send newsletters, tests and alerts.
 - **Your webhooks**, for failure alerts, if you set any.
 - **Your SSO provider**, if you set one up.
-- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Set `LATESTARR_UPDATE_CHECK=false` to turn it off; then no request is made. The compose file only passes in the settings it lists, so a compose file from before 0.13.2 needs this line under `environment:` first:
+- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Turn it off under **App settings**, or set `LATESTARR_UPDATE_CHECK=false`, which wins over the setting. Either way, no request is made. The compose file only passes in the settings it lists, so a compose file from before 0.13.2 needs this line under `environment:` first:
 
   ```yaml
   LATESTARR_UPDATE_CHECK: ${LATESTARR_UPDATE_CHECK:-}
@@ -279,14 +279,25 @@ Pages and buttons a role can't use are hidden, and the server refuses those requ
 
 You can't deactivate, delete or change the role of your own account, and the last active admin can't be removed. Change your own name or password from **Edit profile**, under your name in the header.
 
+## App settings
+
+Admins can change settings for the whole install on the **App settings** page, under **System** in the sidebar. Each person's own name and password stay under **Edit profile**, in the menu with your name.
+
+- **Check for new releases:** see [What LatestArr connects to](#what-latestarr-connects-to). If `LATESTARR_UPDATE_CHECK` is set, it wins, and the switch is locked and says so.
+- **Stay signed in for:** how long before people have to sign in again. The default is 30 days, and it can be set from 1 to 365. A change applies to new sign-ins.
+- **Keep send history:** how long to keep who got each send and what was in it. The default is forever, or choose from 30 days to 5 years. Older sends are deleted when you save and once a day after that. Each newsletter's latest send is always kept.
+- **System email:** the email server for password reset links. It used to be on the Email servers page.
+
+Each change is recorded on the **Logs** page with who made it. Settings that decide who LatestArr trusts (`ENCRYPTION_KEY`, `WEB_ORIGIN`, `TRUST_PROXY`, `PUBLIC_URL`, `OIDC_*` and the rest) stay in the environment only, so a stolen admin session can't change them.
+
 ## Locked out?
 
 Forgotten your password? From the easiest fix to the last resort:
 
 1. **Ask another admin** to use **Reset password** on the **Users** page. You get a temporary password and choose your own at your next sign-in.
 2. **Use "Forgot password?"** on the sign-in page. It emails a link that works once, for 30 minutes. It only appears when:
-   - an admin has chosen a **System email** server on the **Email servers** page;
-   - `WEB_ORIGIN` matches the address you use. If it doesn't, the links would be broken, and the Email servers page says so.
+   - an admin has chosen a **System email** server on the **App settings** page;
+   - `WEB_ORIGIN` matches the address you use. If it doesn't, the links would be broken, and App settings says so.
 
    The page gives the same answer whether or not the email has an account, and sends an account at most one email every couple of minutes.
 3. **Run the recovery command on the server.** It works without email. Running commands on the host already means you control the install, so that's the proof of ownership.

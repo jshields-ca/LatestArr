@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Db, sessions, users } from "@latestarr/db";
 import { eq } from "drizzle-orm";
+import { loadStoredAppSettings } from "../app-settings.js";
 
 export const SESSION_COOKIE = "latestarr_session";
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -26,7 +26,9 @@ export async function createSession(
   meta: SessionMeta = {},
 ): Promise<CreatedSession> {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  // How long is an App setting (#496), 30 days unless an admin changes it.
+  // A change applies to sign-ins from then on, not ones already made.
+  const expiresAt = new Date(Date.now() + loadStoredAppSettings(db).sessionDays * 24 * 60 * 60 * 1000);
 
   await db.insert(sessions).values({
     id: hashToken(token),

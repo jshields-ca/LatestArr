@@ -123,7 +123,7 @@ describe("AppShell", () => {
         .map((link) => link.textContent);
     expect(linksIn("Send")).toEqual(["Newsletters", "Designs", "Recipients"]);
     expect(linksIn("Connect")).toEqual(["Sources", "Email servers"]);
-    expect(linksIn("System")).toEqual(["Notifications", "Users", "Backups", "Logs"]);
+    expect(linksIn("System")).toEqual(["App settings", "Notifications", "Users", "Backups", "Logs"]);
     expect(within(nav).getAllByRole("link")[0]).toHaveTextContent("Dashboard");
   });
 

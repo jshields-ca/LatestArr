@@ -16,6 +16,7 @@ import { backfillUnsubscribedAddresses } from "./mailer/unsubscribe-list.js";
 import { migrateContentIntoDesigns } from "./render/migrate-content-into-designs.js";
 import { encryptionKeyProblem, getEncryptionKey } from "./secrets.js";
 import { startScheduler } from "./scheduler/engine.js";
+import { appSettingLocks, loadAppSettings, pruneSendHistory } from "./app-settings.js";
 import { UpdateChecker } from "./update-check.js";
 
 const keyProblem = encryptionKeyProblem();
@@ -55,10 +56,27 @@ backupScheduler.refresh();
 // only registers static serving when the path actually exists.
 const staticRoot =
   process.env.STATIC_ROOT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
-// Once now, then daily, unless LATESTARR_UPDATE_CHECK=false (#495).
-const updates = new UpdateChecker({ current: appVersion, logger });
+// Once now, then daily, unless turned off in App settings or with
+// LATESTARR_UPDATE_CHECK=false, which wins (#495, #496).
+const updates = new UpdateChecker({ current: appVersion, logger, enabled: loadAppSettings(db).updateCheck });
 updates.start();
-if (!updates.status().enabled) logger.info("Update check is off (LATESTARR_UPDATE_CHECK=false)");
+if (!updates.status().enabled) {
+  logger.info(
+    appSettingLocks().updateCheck ? "Update check is off (LATESTARR_UPDATE_CHECK=false)" : "Update check is off (App settings)",
+  );
+}
+
+// Send history older than the App setting (kept forever by default), now
+// and once a day (#496).
+const pruneHistory = () => {
+  try {
+    pruneSendHistory(db, new Date(), logger);
+  } catch (err) {
+    logger.warn({ err }, "Couldn't trim send history");
+  }
+};
+pruneHistory();
+setInterval(pruneHistory, 24 * 60 * 60 * 1000).unref();
 
 const app = await buildApp(db, scheduler, {
   staticRoot,

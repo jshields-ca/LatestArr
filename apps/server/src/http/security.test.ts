@@ -165,6 +165,8 @@ const ROLE_NEEDED: Record<string, Role> = {
   "GET /api/update": "admin",
   "GET /api/settings/system-mail": "admin",
   "PUT /api/settings/system-mail": "admin",
+  "GET /api/settings/app": "admin",
+  "PATCH /api/settings/app": "admin",
   "GET /api/backups": "admin",
   "POST /api/backups": "admin",
   "PUT /api/backups/settings": "admin",

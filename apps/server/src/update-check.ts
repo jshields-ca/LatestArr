@@ -107,7 +107,7 @@ export class UpdateChecker {
   private latest: LatestRelease | null = null;
   private checkedAt: Date | null = null;
   private timer: NodeJS.Timeout | null = null;
-  private readonly enabled: boolean;
+  private enabled: boolean;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => Date;
 
@@ -129,6 +129,19 @@ export class UpdateChecker {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** Turns the check on (checking now) or off, from App settings (#496). Off forgets the last answer. */
+  setEnabled(enabled: boolean): void {
+    if (enabled === this.enabled) return;
+    this.enabled = enabled;
+    if (enabled) {
+      this.start();
+    } else {
+      this.stop();
+      this.latest = null;
+      this.checkedAt = null;
+    }
   }
 
   /** One check. A failure is logged at debug level and keeps the last good answer. */
