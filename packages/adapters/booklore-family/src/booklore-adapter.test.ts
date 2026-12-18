@@ -74,7 +74,7 @@ describe("testConnection", () => {
 });
 
 describe("listLibraries", () => {
-  it("maps every entry to a book library", async () => {
+  it("maps each library with a catalog link to a book library, by its catalog number", async () => {
     mockFetch.mockResolvedValueOnce(
       xmlResponse(`<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -85,12 +85,20 @@ describe("listLibraries", () => {
     <title>Fiction</title>
     <id>urn:uuid:lib-1</id>
     <updated>2026-01-01T00:00:00Z</updated>
+    <link rel="subsection" href="/api/v1/opds/catalog?libraryId=3" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  </entry>
+  <entry>
+    <title>No catalog</title>
+    <id>urn:uuid:lib-2</id>
+    <updated>2026-01-01T00:00:00Z</updated>
   </entry>
 </feed>`),
     );
 
     const libraries = await bookloreAdapter.listLibraries(config);
-    expect(libraries).toEqual([{ id: "urn:uuid:lib-1", name: "Fiction", kind: "book" }]);
+    expect(libraries).toEqual([{ id: "3", name: "Fiction", kind: "book" }]);
+    // The server only saves plain ids in a newsletter's library filter.
+    expect(libraries.every((library) => /^[A-Za-z0-9_-]{1,100}$/.test(library.id))).toBe(true);
   });
 });
 
@@ -547,7 +555,7 @@ describe("choosing libraries (#543)", () => {
     serveBookOrbit();
     const items = await bookOrbitAdapter.fetchRecentItems(config, {
       since,
-      libraryIds: ["urn:bookorbit:library:1", "urn:bookorbit:library:5"],
+      libraryIds: ["1", "5"],
     });
 
     expect(items.map((item) => item.title)).toEqual(["New Novel", "Another New Novel", "New Audiobook"]);
@@ -569,14 +577,14 @@ describe("choosing libraries (#543)", () => {
     serveBookOrbit();
     const items = await bookOrbitAdapter.fetchRecentItems(config, {
       since,
-      libraryIds: ["urn:bookorbit:library:4", "urn:bookorbit:library:99"],
+      libraryIds: ["4", "99"],
     });
     expect(items.map((item) => item.title)).toEqual(["New Comic"]);
   });
 
   it("reads nothing when none of the chosen libraries is left", async () => {
     serveBookOrbit();
-    const items = await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:99"] });
+    const items = await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["99"] });
     expect(items).toEqual([]);
   });
 
@@ -590,17 +598,17 @@ describe("choosing libraries (#543)", () => {
       }
       return xmlResponse(catalogFeed("1", []));
     });
-    await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:1"] });
+    await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["1"] });
     expect(requested().every((url) => url.origin === "http://booklore.local:6060")).toBe(true);
   });
 
-  it("fails, naming it, when a chosen library has no catalog link", async () => {
-    mockFetch.mockResolvedValue(
-      xmlResponse(LIBRARIES_FEED.replace("/api/v1/opds/catalog?libraryId=5", "/api/v1/opds/something-else")),
-    );
-    await expect(
-      bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["urn:bookorbit:library:5"] }),
-    ).rejects.toThrow('Library "Audiobooks" has no catalog link LatestArr can read');
+  it("offers the libraries by the ids fetchRecentItems reads", async () => {
+    serveBookOrbit();
+    const libraries = await bookOrbitAdapter.listLibraries(config);
+    expect(libraries.map((library) => library.id)).toEqual(["1", "4", "5"]);
+    mockFetch.mockClear();
+    const items = await bookOrbitAdapter.fetchRecentItems(config, { since, libraryIds: ["4"] });
+    expect(items.map((item) => item.title)).toEqual(["New Comic"]);
   });
 
   it("pages a big library until it reaches older books", async () => {
@@ -618,7 +626,7 @@ describe("choosing libraries (#543)", () => {
     });
     const items = await bookOrbitAdapter.fetchRecentItems(config, {
       since: new Date(newest - 149.5 * 3_600_000),
-      libraryIds: ["urn:bookorbit:library:4"],
+      libraryIds: ["4"],
     });
     expect(items).toHaveLength(150);
     expect(requested().filter((url) => url.pathname === "/api/v1/opds/catalog")).toHaveLength(2);

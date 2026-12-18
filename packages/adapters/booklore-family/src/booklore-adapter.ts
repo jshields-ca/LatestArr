@@ -150,7 +150,15 @@ export function createBookloreFamilyAdapter(kind: string): SourceAdapter {
         config.credentials.username ?? "",
         config.credentials.password ?? "",
       );
-      return entries.map((entry) => ({ id: entry.id, name: entry.title, kind: "book" }));
+      // A library is chosen by its catalog's number (the "5" in
+      // /api/v1/opds/catalog?libraryId=5), which is what fetchRecentItems
+      // reads and fits a library filter's plain ids. The entry's own id
+      // (urn:bookorbit:library:5) wouldn't. One with no catalog link can't
+      // be read on its own, so it isn't offered.
+      return entries.flatMap((entry) => {
+        const catalogId = getLibraryCatalogId(entry);
+        return catalogId ? [{ id: catalogId, name: entry.title, kind: "book" as const }] : [];
+      });
     },
 
     async fetchRecentItems(
@@ -181,18 +189,15 @@ export function createBookloreFamilyAdapter(kind: string): SourceAdapter {
       let entries: OpdsEntry[];
       if (params.libraryIds && params.libraryIds.length > 0) {
         const chosen = new Set(params.libraryIds);
-        // A chosen library that's since been removed is skipped.
-        const catalogs = (await getLibraries(config.baseUrl, username, password))
-          .filter((library) => chosen.has(library.id))
-          .map((library) => ({ library, catalogId: getLibraryCatalogId(library) }));
-        const unreadable = catalogs.find(({ catalogId }) => !catalogId);
-        if (unreadable) {
-          throw new Error(`Library "${unreadable.library.title}" has no catalog link LatestArr can read`);
-        }
+        // Chosen by catalog number (see listLibraries). A chosen library
+        // that's since been removed is skipped.
+        const catalogIds = (await getLibraries(config.baseUrl, username, password))
+          .map((library) => getLibraryCatalogId(library))
+          .filter((catalogId): catalogId is string => Boolean(catalogId) && chosen.has(catalogId!));
         const byLibrary = await Promise.all(
-          catalogs.map(({ catalogId }) =>
+          [...new Set(catalogIds)].map((catalogId) =>
             read((offset, size) =>
-              getLibraryEntries(config.baseUrl, username, password, catalogId!, size, offset / size + 1),
+              getLibraryEntries(config.baseUrl, username, password, catalogId, size, offset / size + 1),
             ),
           ),
         );
