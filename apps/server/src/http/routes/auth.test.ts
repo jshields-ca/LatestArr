@@ -310,3 +310,115 @@ describe("login behind a trusted reverse proxy (TRUST_PROXY=true)", () => {
     expect(cookieHeader).not.toContain("Secure");
   });
 });
+
+describe("your own settings and sign-ins (#496)", () => {
+  async function signIn(userAgent = "test-browser") {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "user-agent": userAgent },
+      payload: { email: "admin@example.com", password: "a-very-long-password" },
+    });
+    return extractSessionCookie(response);
+  }
+
+  beforeEach(async () => {
+    await app.inject({
+      method: "POST",
+      url: "/api/auth/bootstrap",
+      payload: { email: "admin@example.com", password: "a-very-long-password", displayName: "Admin" },
+    });
+  });
+
+  it("starts with the default settings, then saves only the ones sent", async () => {
+    const cookie = await signIn();
+    const me = await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: cookie } });
+    expect(me.json().user.preferences).toEqual({
+      theme: null,
+      timeZone: null,
+      timeFormat: "auto",
+      updateNotices: true,
+      dismissedUpdate: null,
+    });
+
+    const saved = await app.inject({
+      method: "PATCH",
+      url: "/api/auth/me",
+      cookies: { latestarr_session: cookie },
+      payload: { preferences: { theme: "light", timeZone: "America/Winnipeg" } },
+    });
+    expect(saved.statusCode).toBe(200);
+    await app.inject({
+      method: "PATCH",
+      url: "/api/auth/me",
+      cookies: { latestarr_session: cookie },
+      payload: { preferences: { timeFormat: "24h" } },
+    });
+    const after = await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: cookie } });
+    expect(after.json().user.preferences).toMatchObject({ theme: "light", timeZone: "America/Winnipeg", timeFormat: "24h" });
+  });
+
+  it("refuses an unknown time zone or setting", async () => {
+    const cookie = await signIn();
+    for (const preferences of [{ timeZone: "Mars/Olympus" }, { theme: "sepia" }, { fontSize: 20 }]) {
+      const response = await app.inject({
+        method: "PATCH",
+        url: "/api/auth/me",
+        cookies: { latestarr_session: cookie },
+        payload: { preferences },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+  });
+
+  it("lists where you're signed in, and signs out everywhere else", async () => {
+    const here = await signIn("Firefox here");
+    const other = await signIn("Safari elsewhere");
+    const third = await signIn("Chrome third");
+
+    const list = await app.inject({ method: "GET", url: "/api/auth/sessions", cookies: { latestarr_session: here } });
+    expect(list.statusCode).toBe(200);
+    const sessions = list.json().sessions as { id: string; current: boolean; userAgent: string }[];
+    expect(sessions).toHaveLength(3);
+    expect(sessions[0]).toMatchObject({ current: true, userAgent: "Firefox here" });
+    // The id shown isn't the cookie or the stored key.
+    expect(sessions.map((s) => s.id)).not.toContain(here);
+
+    // One at a time, and never the one you're using.
+    const thirdId = sessions.find((s) => s.userAgent === "Chrome third")!.id;
+    expect(
+      (await app.inject({ method: "DELETE", url: `/api/auth/sessions/${sessions[0]!.id}`, cookies: { latestarr_session: here } })).statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: "DELETE", url: `/api/auth/sessions/${thirdId}`, cookies: { latestarr_session: here } })).statusCode,
+    ).toBe(204);
+    expect((await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: third } })).statusCode).toBe(401);
+
+    const out = await app.inject({ method: "POST", url: "/api/auth/sessions/sign-out-others", cookies: { latestarr_session: here } });
+    expect(out.json()).toEqual({ signedOut: 1 });
+    expect((await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: other } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: here } })).statusCode).toBe(200);
+  });
+
+  it("can't sign out someone else's session", async () => {
+    const admin = await signIn();
+    await app.inject({
+      method: "POST",
+      url: "/api/users",
+      cookies: { latestarr_session: admin },
+      payload: { email: "sam@example.com", displayName: "Sam", role: "viewer", password: "temporary-password-1" },
+    });
+    const sam = extractSessionCookie(
+      await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "sam@example.com", password: "temporary-password-1" } }),
+    );
+    const adminSessions = (await app.inject({ method: "GET", url: "/api/auth/sessions", cookies: { latestarr_session: admin } })).json()
+      .sessions as { id: string }[];
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/api/auth/sessions/${adminSessions[0]!.id}`,
+      cookies: { latestarr_session: sam },
+    });
+    expect(response.statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/api/auth/me", cookies: { latestarr_session: admin } })).statusCode).toBe(200);
+  });
+});

@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { formatDate, formatDateTime, formatDay, formatExactDateTime, isSameDay } from "./dates";
+import {
+  dayKey,
+  formatDate,
+  formatDateTime,
+  formatDay,
+  formatExactDateTime,
+  formatLogClock,
+  isSameDay,
+  setDatePreferences,
+} from "./dates";
 
 describe("dates", () => {
   const now = new Date(2026, 10, 12, 10, 0, 0);
@@ -59,5 +68,40 @@ describe("dates", () => {
     const text = formatDate(thisYear);
     expect(text).toContain("2026");
     expect(text).not.toMatch(/\d:\d\d/);
+  });
+
+  // #496: the time zone and clock chosen in Edit profile.
+  describe("with a chosen time zone and clock", () => {
+    afterEach(() => setDatePreferences(null));
+    // 03:30 UTC on Nov 9 is still Nov 8 in Honolulu (UTC-10, no clock changes).
+    const moment = new Date(Date.UTC(2026, 10, 9, 3, 30, 15));
+
+    it("writes times in that zone", () => {
+      setDatePreferences({ timeZone: "Pacific/Honolulu", timeFormat: "auto" });
+      expect(dayKey(moment)).toBe("2026-11-08");
+      expect(formatDateTime(moment, moment)).toMatch(/5:30/);
+      setDatePreferences({ timeZone: "UTC", timeFormat: "auto" });
+      expect(dayKey(moment)).toBe("2026-11-09");
+      expect(isSameDay(moment, new Date(Date.UTC(2026, 10, 9, 23, 0)))).toBe(true);
+    });
+
+    it("counts Today and Yesterday in that zone", () => {
+      setDatePreferences({ timeZone: "Pacific/Honolulu", timeFormat: "auto" });
+      expect(formatDay(moment, new Date(Date.UTC(2026, 10, 9, 12, 0)))).toBe("Yesterday");
+    });
+
+    it("uses the 24-hour or 12-hour clock when one is chosen", () => {
+      setDatePreferences({ timeZone: "UTC", timeFormat: "24h" });
+      expect(formatDateTime(new Date(Date.UTC(2026, 10, 9, 15, 5)), moment)).toMatch(/15:05/);
+      setDatePreferences({ timeZone: "UTC", timeFormat: "12h" });
+      expect(formatDateTime(new Date(Date.UTC(2026, 10, 9, 15, 5)), moment)).toMatch(/3:05/);
+      // Log lines stay on the 24-hour clock either way.
+      expect(formatLogClock(new Date(Date.UTC(2026, 10, 9, 15, 5, 7)))).toMatch(/15:05:07/);
+    });
+
+    it("falls back to the browser's zone for one it doesn't know", () => {
+      setDatePreferences({ timeZone: "Mars/Olympus", timeFormat: "auto" });
+      expect(() => formatExactDateTime(moment)).not.toThrow();
+    });
   });
 });

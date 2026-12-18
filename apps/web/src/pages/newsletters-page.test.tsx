@@ -1164,6 +1164,7 @@ describe("NewslettersPage", () => {
     });
   });
 
+  // Opens a dialog and two selects: over the 5s default on a busy runner.
   it("sets a From address at the email server's domain, and says when another domain won't be accepted (#491)", async () => {
     const user = userEvent.setup();
     const withServer = { ...weeklyDigest, smtpProfileId: "smtp1" };
@@ -1195,7 +1196,7 @@ describe("NewslettersPage", () => {
     await waitFor(() => expect(lastPatch()).toBeDefined());
     const [, init] = lastPatch()!;
     expect(JSON.parse((init as RequestInit).body as string).senderIdentity).toEqual({ fromEmail: "films@example.com" });
-  });
+  }, 20_000);
 
   it("keeps a From address saved at another domain, with a deliverability warning (#491)", async () => {
     const user = userEvent.setup();

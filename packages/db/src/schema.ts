@@ -27,6 +27,9 @@ export const users = sqliteTable("users", {
   // password is temporary, so the web app asks for a new one at sign-in.
   mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
   lastLoginAt: integer("last_login_at", { mode: "timestamp" }),
+  // Settings that are only this person's (#496): theme, how dates are
+  // shown, update notices. The server checks the shape (user-preferences.ts).
+  preferences: text("preferences", { mode: "json" }).$type<Record<string, unknown>>(),
   ...timestamps,
 });
 
@@ -63,6 +66,9 @@ export const sessions = sqliteTable("sessions", {
   expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
   ip: text("ip"),
   userAgent: text("user_agent"),
+  // When the session was last used, to the nearest few minutes, for the
+  // profile's list of sign-ins (#496).
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp" }),
 });
 
 // A "forgot password" email link. Only a hash of the token is stored, so

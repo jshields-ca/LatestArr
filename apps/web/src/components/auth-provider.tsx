@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 
 import { type AuthUser, getCurrentUser, login as apiLogin, logout as apiLogout } from "@/lib/api";
+import { setDatePreferences } from "@/lib/dates";
 import { hasRole, type Role } from "@/lib/roles";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
@@ -18,7 +19,14 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUserState] = useState<AuthUser | null>(null);
+
+  // Dates are written in the person's chosen time zone and clock (#496),
+  // set before anything renders with the new user.
+  const setUser = useCallback((next: AuthUser | null) => {
+    setDatePreferences(next?.preferences);
+    setUserState(next);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -29,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setStatus("unauthenticated");
     }
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     void refresh();
@@ -40,13 +48,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(loggedInUser);
     setStatus("authenticated");
     return loggedInUser;
-  }, []);
+  }, [setUser]);
 
   const logout = useCallback(async () => {
     await apiLogout();
     setUser(null);
     setStatus("unauthenticated");
-  }, []);
+  }, [setUser]);
 
   const value = useMemo<AuthContextValue>(
     () => ({ status, user, login, logout, refresh }),

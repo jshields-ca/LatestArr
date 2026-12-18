@@ -87,6 +87,9 @@ const PUBLIC = new Set([
 const ROLE_NEEDED: Record<string, Role> = {
   "GET /api/auth/me": "viewer",
   "PATCH /api/auth/me": "viewer",
+  "GET /api/auth/sessions": "viewer",
+  "POST /api/auth/sessions/sign-out-others": "viewer",
+  "DELETE /api/auth/sessions/:id": "viewer",
 
   "GET /api/newsletters": "viewer",
   "GET /api/newsletters/:id": "viewer",
