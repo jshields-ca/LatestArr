@@ -160,11 +160,14 @@ export async function buildApp(
   // since they're the realistic brute-force target. Only the API counts:
   // the web app's own files (scripts, styles, fonts, the page itself) are
   // static, and counting them let a few quick reloads hit the limit and
-  // show a raw JSON error page (#512).
+  // show a raw JSON error page (#512). Decided by the route that matched,
+  // not the URL as sent, which can be spelled other ways (percent-encoded)
+  // and still reach an API route; the sign-in routes' own limits inherit
+  // this, so it mustn't be skippable.
   await app.register(rateLimit, {
     max: 300,
     timeWindow: "1 minute",
-    allowList: (request) => !request.url.startsWith("/api/"),
+    allowList: (request) => !request.routeOptions.url?.startsWith("/api/"),
   });
 
   // Same-origin check on every mutating request (see require-same-origin.ts

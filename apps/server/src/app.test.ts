@@ -109,6 +109,10 @@ describe("with a staticRoot pointing at a built WebUI", () => {
     const api = await app.inject({ method: "GET", url: "/api/version" });
     expect(api.statusCode).toBe(200);
     expect(api.headers["x-ratelimit-remaining"]).toBe("299");
+    // Spelled another way, an API route still counts.
+    const encoded = await app.inject({ method: "GET", url: "/%61pi/version" });
+    expect(encoded.statusCode).toBe(200);
+    expect(encoded.headers["x-ratelimit-remaining"]).toBe("298");
   });
 
   it("does not serve the SPA shell for a non-GET request to an unmatched path", async () => {
