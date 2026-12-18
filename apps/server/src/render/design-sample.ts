@@ -119,6 +119,29 @@ function sampleItems(now: Date): NewItem[] {
       trackCount: 9,
       addedAt: new Date(now.getTime() - 5 * DAY),
     },
+    // Two new episodes of one podcast, which a design folds into a row (#511).
+    {
+      id: "sample-6",
+      externalId: "sample-6",
+      kind: "podcast_episode",
+      title: "Field Notes",
+      subtitle: "Ep. 42 · The Night Ferry",
+      overview: "A late crossing, and the people who work it.",
+      posterUrl: posterDataUri("#3b6b7a", "Podcast", true),
+      durationSeconds: 2_940,
+      addedAt: new Date(now.getTime() - 5 * DAY),
+    },
+    {
+      id: "sample-6b",
+      externalId: "sample-6b",
+      kind: "podcast_episode",
+      title: "Field Notes",
+      subtitle: "Ep. 41 · Lighthouse Keepers",
+      overview: "Three keepers on the job that outlived its lamps.",
+      posterUrl: posterDataUri("#3b6b7a", "Podcast", true),
+      durationSeconds: 3_300,
+      addedAt: new Date(now.getTime() - 6 * DAY),
+    },
   ];
 }
 
@@ -127,7 +150,7 @@ function sampleItems(now: Date): NewItem[] {
 const NEUTRAL_SOURCE_BUTTONS: SourceButton[] = [
   { label: "Watch now", url: "https://example.com/watch", kinds: ["movie", "tv_episode", "tv_season"] },
   { label: "Read now", url: "https://example.com/read", kinds: ["book"] },
-  { label: "Listen now", url: "https://example.com/listen", kinds: ["audiobook", "album"] },
+  { label: "Listen now", url: "https://example.com/listen", kinds: ["audiobook", "album", "podcast_episode"] },
   { label: "Play now", url: "https://example.com/play", kinds: ["game"] },
 ];
 

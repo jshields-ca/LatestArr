@@ -1,5 +1,16 @@
-/** "album" is music (#354): one row per album, never per track. */
-export const MEDIA_KINDS = ["movie", "tv_episode", "tv_season", "book", "audiobook", "game", "album"] as const;
+/** "album" is music (#354): one row per album, never per track.
+ * "podcast_episode" (#511) is one downloaded episode; a design can fold a
+ * show's new episodes into one row, as it does TV episodes. */
+export const MEDIA_KINDS = [
+  "movie",
+  "tv_episode",
+  "tv_season",
+  "book",
+  "audiobook",
+  "game",
+  "album",
+  "podcast_episode",
+] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 export interface NewItem {

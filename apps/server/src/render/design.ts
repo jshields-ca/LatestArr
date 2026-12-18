@@ -15,7 +15,16 @@ export const MAX_SHOWN_ITEMS = 100;
 // settings' output is recorded in default-design.snapshot.test.ts, so any
 // change to it is deliberate.
 
-export const DESIGN_KINDS = ["movie", "tv_episode", "tv_season", "book", "audiobook", "game", "album"] as const;
+export const DESIGN_KINDS = [
+  "movie",
+  "tv_episode",
+  "tv_season",
+  "book",
+  "audiobook",
+  "game",
+  "album",
+  "podcast_episode",
+] as const;
 export type DesignKind = (typeof DESIGN_KINDS)[number];
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Colours must be 6-digit hex values like #c31d4c");
@@ -120,7 +129,7 @@ export const designSettingsSchema = z.object({
   sections: z
     .object({
       groupByType: z.boolean().default(true),
-      // Several new episodes of one series share a row.
+      // Several new episodes of one series (or podcast, #511) share a row.
       groupEpisodes: z.boolean().default(true),
       order: z.array(z.enum(DESIGN_KINDS)).default([...DESIGN_KINDS]),
       limit: z.number().int().min(1).max(MAX_SHOWN_ITEMS).nullable().default(null),
@@ -713,6 +722,7 @@ const SECTIONS: { kinds: DesignKind[]; name: SectionNameKey }[] = [
   { kinds: ["audiobook"], name: "audiobook" },
   { kinds: ["game"], name: "game" },
   { kinds: ["album"], name: "music" },
+  { kinds: ["podcast_episode"], name: "podcast" },
 ];
 
 // The airmail stripe across the top of the card: the accent and airmail

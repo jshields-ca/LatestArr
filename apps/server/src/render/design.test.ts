@@ -422,6 +422,15 @@ describe("buildDesignMjml", () => {
       expect(separate).toContain("+ 3 more episodes");
     });
 
+    it("counts podcasts in a Podcasts section whose episodes are grouped (#511)", async () => {
+      const podcastEpisodes = ["Pod A", "Pod A", "Pod B", "Pod C"].map((title, i) =>
+        item({ kind: "podcast_episode", title, subtitle: `Episode ${i}`, id: `pe${i}`, externalId: `pe${i}` }),
+      );
+      expect(await render(design({ sections: { limit: 1 } }), { items: podcastEpisodes })).toContain("+ 2 more podcasts");
+      const separate = await render(design({ sections: { limit: 1, groupEpisodes: false } }), { items: podcastEpisodes });
+      expect(separate).toContain("+ 3 more podcast episodes");
+    });
+
     it("uses the design's names, and says just how many in a single mixed list", async () => {
       const renamed = design({ sections: { limit: 5 }, wording: { sectionNames: { book: { plural: "Novels", singular: "Novel" } } } });
       expect(await render(renamed, { ...designContentVariables(renamed), items: books })).toContain("+ 3 more novels");

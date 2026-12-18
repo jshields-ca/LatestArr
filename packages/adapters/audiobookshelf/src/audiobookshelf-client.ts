@@ -122,6 +122,56 @@ export async function getLibraryItems(
   return body.results ?? [];
 }
 
+/** A downloaded podcast episode, as the "Newest Episodes" shelf gives it
+ * (PodcastEpisode.toOldJSON in Audiobookshelf 2.39). Times are ms. */
+export interface AudiobookshelfEpisode {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  description?: string | null;
+  /** When the feed published it. */
+  publishedAt?: number | null;
+  /** When it was downloaded into the library. */
+  addedAt: number;
+  audioFile?: { duration?: number } | null;
+}
+
+/** A podcast with one of its new episodes, from the "Newest Episodes" shelf. */
+export interface AudiobookshelfPodcastEpisodeEntity {
+  id: string;
+  media: { metadata: { title: string; author?: string | null; description?: string | null }; coverPath?: string | null };
+  recentEpisode?: AudiobookshelfEpisode;
+}
+
+interface PersonalizedShelf {
+  id: string;
+  entities?: AudiobookshelfPodcastEpisodeEntity[];
+}
+
+/**
+ * A podcast library's newest downloaded episodes, newest added first (#511).
+ * Audiobookshelf has no paged list of episodes by date added: its own home
+ * page "Newest Episodes" shelf is the one place, ordered by when each was
+ * downloaded and limited to the last 60 days. `limit` sets the shelf's
+ * size. Library items in a podcast library are shows, sorted by when the
+ * show was added, so new episodes of an old show never come up there.
+ */
+export async function getNewestEpisodes(
+  baseUrl: string,
+  token: string,
+  libraryId: string,
+  limit: number,
+): Promise<AudiobookshelfPodcastEpisodeEntity[]> {
+  const shelves = await callAudiobookshelf<PersonalizedShelf[]>(
+    baseUrl,
+    `/api/libraries/${encodeURIComponent(libraryId)}/personalized`,
+    token,
+    { limit: String(limit) },
+  );
+  const shelf = Array.isArray(shelves) ? shelves.find((candidate) => candidate.id === "newest-episodes") : undefined;
+  return shelf?.entities ?? [];
+}
+
 export interface AudiobookshelfUser {
   id: string;
   username: string;

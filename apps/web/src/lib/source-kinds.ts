@@ -1,5 +1,6 @@
 // What a newsletter takes from a linked source (#354), in the groups people
-// choose between: TV covers episodes and seasons, Music is albums. Mirrors
+// choose between: TV covers episodes and seasons, Music is albums, Podcasts
+// are podcast episodes (#511). Mirrors
 // the design's sections (DESIGN_SECTIONS in lib/design.ts).
 
 export interface KindGroup {
@@ -14,6 +15,7 @@ const KIND_GROUPS: KindGroup[] = [
   { label: "Audiobooks", kinds: ["audiobook"] },
   { label: "Games", kinds: ["game"] },
   { label: "Music", kinds: ["album"] },
+  { label: "Podcasts", kinds: ["podcast_episode"] },
 ];
 
 export interface LinkedSourceKinds {

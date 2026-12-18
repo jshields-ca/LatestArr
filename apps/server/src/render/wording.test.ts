@@ -35,6 +35,14 @@ describe("buildWording (#390)", () => {
     expect(wording.countLabels.game).toEqual(["ROM", "ROMs"]);
   });
 
+  it("never renames what Podcasts counts, which is podcast episodes (#511)", () => {
+    expect(DEFAULT_WORDING.sectionNames.podcast).toEqual({ heading: "Podcasts", browse: "Browse podcasts" });
+    const wording = buildWording({ podcast: { plural: "Shows", singular: "Show" } });
+    expect(wording.sectionNames.podcast.heading).toBe("Shows");
+    expect(wording.countLabels.podcast_episode).toEqual(["podcast episode", "podcast episodes"]);
+    expect(wording.kindLabels.podcast_episode).toBe("Podcast Episode");
+  });
+
   it("never renames TV's counts, which are episodes and seasons", () => {
     const wording = buildWording({ tv: { plural: "Telly", singular: "Telly" } });
     expect(wording.sectionNames.tv.heading).toBe("Telly");

@@ -1335,7 +1335,7 @@ export function DesignEditorPage() {
             <Section title="Sections" summary={sectionsSummary(settings.sections)}>
               <SettingRow
                 label="Group a show's new episodes"
-                description="Several new episodes of one show share a row, listed under its title."
+                description="Several new episodes of one show or podcast share a row, listed under its title."
                 htmlFor="design-group-episodes"
                 className="py-1"
                 control={
