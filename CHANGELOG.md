@@ -11,6 +11,142 @@ means in practice.
 Releases are cut with [Changesets](https://github.com/changesets/changesets);
 see `CONTRIBUTING.md` for how to add a changeset to a PR.
 
+## [0.14.0] - 2026-12-19
+
+### New
+
+- an **App settings** page for admins (#496), under **System** in the sidebar, with the settings that apply to the whole install: ([#557](https://github.com/jshields-ca/LatestArr/pull/557))
+
+  - **Check for new releases**, which you can now turn off here as well as with `LATESTARR_UPDATE_CHECK`. When that variable is set, it wins, and the switch is locked and says so.
+  - **Stay signed in for**: how long a sign-in lasts, 30 days by default.
+  - **Keep send history**: forever by default, or from 30 days to 5 years. Each newsletter's latest send is always kept.
+  - **System email**, the email server for password reset links. It moved here from the Email servers page.
+
+  Each change is recorded on the Logs page with who made it. Your own name, password and SSO link stay under **Edit profile**.
+
+  <details><summary>Technical details</summary>
+
+  - `GET` and `PATCH /api/settings/app` are for admins only. They take `updateCheck`, `sessionDays` (1 to 365) and `sendHistoryDays` (30 to 3650, or null), each validated strictly. Unknown keys are refused, so a request can't write the settings table's other keys (version, backup status, migration markers). They return `{ settings, locked }`, where `locked` names the environment variable behind a setting.
+  - Settings are stored under the `appSettings` key. A change is written to `audit_events`.
+  - Send history is trimmed at startup, once a day, and when the setting is lowered. Only finished sends older than the limit are deleted (their per-recipient results and kept images go with them), never a newsletter's latest.
+  - The sign-in length applies to sessions created after a change. Existing sessions keep their expiry.
+
+  </details>
+
+- BookLore, BookOrbit and Grimmory sources can now read only the libraries you choose, the same way Plex, Jellyfin and the other sources do: on a newsletter, under **Sources**, pick **Only these** and tick the libraries to include. Useful for leaving out a comics or magazines library. Thanks to [crispybegs](https://github.com/crispybegs) for the sample feeds that made this possible. (#543) ([#552](https://github.com/jshields-ca/LatestArr/pull/552))
+
+  For this to pick up the newest books, leave the OPDS account's sort order at its default, **Recent**.
+
+  <details><summary>Technical details</summary>
+
+  With libraries chosen, the adapter reads each one's `/api/v1/opds/catalog?libraryId=N` feed (the link from `/api/v1/opds/libraries`, numeric id only, always requested on the source's own base URL) newest first back to the lookback window, then merges them newest first, each book once, capped at the newsletter's item limit. With **All libraries** it reads `/api/v1/opds/recent` as before. Libraries are listed and saved by that catalog number, since the entry ids (`urn:bookorbit:library:5`) don't fit a library filter; one with no catalog link isn't offered. A chosen library that no longer exists is skipped.
+
+  </details>
+
+- a newsletter can have its own **From address** (#491), next to its From name and Reply-to under **Delivery**. Only admins can change it. It has to be at the email server's domain, so it stays covered by your SPF, DKIM and DMARC setup. To send from another domain, turn on **Allow any From address** under the email server's **Sender identity**. Leave it off unless that server is set up to send for that domain. The field warns you when an address will land in spam or be refused. ([#556](https://github.com/jshields-ca/LatestArr/pull/556))
+
+  **Updated:** a send that the mail server refused because of its From address now says so, and points to the newsletter's From address.
+
+  <details><summary>Technical details</summary>
+
+  - New `smtp_profiles.allow_any_from` column (migration 0017, default off), set through `POST`/`PATCH /api/smtp-profiles` as `allowAnyFrom`.
+  - `senderIdentity.fromEmail` is checked on `POST /api/newsletters` and `PATCH /api/newsletters/:id` only when it changes. It needs the admin role (otherwise 403), a chosen email server, and the email server's domain unless that server has `allowAnyFrom` (otherwise 400, with what to do). An address saved before this release keeps sending and saving other fields doesn't touch it, though the web app shows a deliverability warning. Anyone who can edit the newsletter can clear it, which goes back to the email server's address.
+  - Domains are compared case-insensitively on the part after the last `@`. Subdomains count as different domains.
+
+  </details>
+
+- A newsletter's **From name** and **Reply-to** can be set in its **Delivery** settings, when you create it or later. Left blank, the email server's are used, as before. Until now they could only be set through the API (#489). ([#551](https://github.com/jshields-ca/LatestArr/pull/551))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - Both fields write `senderIdentity` on `POST`/`PATCH /api/newsletters`. A cleared field is left out of the object rather than sent as `""`, and a `PATCH` that leaves no fields stores `null`. A `fromEmail` set through the API is kept as it is (#491 will add a field for it).
+  - The From name only changes the display name, never the address: `fromHeader` passes them separately (#414). Editors could already set these through the API, so the form doesn't widen who can.
+  - `docs/deliverability.md` and `docs/self-hosting.md` say where to set them.
+  </details>
+
+- podcasts get their own **Podcasts** section (#511). Audiobookshelf podcast libraries now bring in each newly downloaded episode, not just shows added for the first time, and a design folds a podcast's new episodes into one row ("3 new episodes"), as it does for TV. It's off until you turn it on: on a newsletter's **Sources**, turn on **Podcasts** next to **Includes** under your Audiobookshelf source. The section can be renamed and moved in a design like the others. Raised by [crispybegs](https://github.com/crispybegs) in #510. ([#554](https://github.com/jshields-ca/LatestArr/pull/554))
+
+  **Updated:** podcasts no longer appear in the **Audiobooks** section. Before, a podcast show added for the first time was listed there as an audiobook with a "Podcast" badge, and new episodes of shows you already had never showed up.
+
+  <details><summary>Technical details</summary>
+
+  - New media kind `podcast_episode` (section key `podcast` in a design's wording, counted as "podcast episodes"; renaming the section changes only its heading, as for TV). Missing from a saved design's section order, it goes last.
+  - Audiobookshelf reads a podcast library's episodes from its home page **Newest Episodes** shelf (`GET /api/libraries/:id/personalized?limit=N`), the only list of episodes by date downloaded; Audiobookshelf limits it to the last 60 days. Each episode is titled with its podcast's name, with the episode title as subtitle, the podcast's cover, the episode length, and a link to the podcast's page (Audiobookshelf has no page per episode).
+  - `supportsMediaKinds` is now `["audiobook", "podcast_episode"]` with `defaultMediaKinds: ["audiobook"]`, so existing newsletters don't change until a podcast kind is chosen. Podcast libraries list as `podcast_episode` in the library picker. Every read now lists the libraries first to tell book libraries from podcast ones.
+
+  </details>
+
+- **Show each item once across servers** (#392), for two servers over the same files, like Plex and Jellyfin or Emby. Turn it on under a newsletter's sources: a film, episode or audiobook both servers have is listed once, from the source listed first, when they give it the same IMDb, TMDB, TVDB or ISBN. It's off unless you turn it on, so nobody's newsletter changes on upgrade. ([#559](https://github.com/jshields-ca/LatestArr/pull/559))
+
+  <details><summary>Technical details</summary>
+
+  - New `NewItem.outsideIds` (`imdb`, `tmdb`, `tvdb`, `isbn`, `asin`) and `NewItem.show` (the show's IDs with season and episode numbers), normalised by `outsideIdsFrom` in adapter-core: IMDb ids lowercased, ISBN-10 written as ISBN-13, anything that doesn't look like an ID dropped.
+  - Plex asks for `includeGuids=1` on each library's recently added list. Jellyfin and Emby ask for the `ProviderIds` field. Audiobookshelf reads `isbn` and `asin` from a book's metadata.
+  - With the setting on (`fetchRecentItems({ outsideIds: true })`), Plex and Jellyfin/Emby also look up the shows of new episodes and seasons, 50 to a request and at most 150 shows per read. A failed lookup only loses the show's IDs.
+  - `mergeAcrossServers` runs after the same-server merge (#391). Items match when they're from different sources, of the same kind, and share any ID. An episode matches on its own IDs or on its show's IDs plus season and episode. A season row is left out when another source listed new episodes of it (#466). The kept copy gains details only the other had, as with Plex and Tautulli.
+  - New `newsletters.show_once_across_servers` column (migration 0019, default off), set with `PATCH /api/newsletters/:id`.
+  - Not yet covered: Tautulli and BookLore-family sources carry no outside IDs here, so their items are always listed. Most watched is not merged.
+
+  </details>
+
+- a failed send now says why (#512). Open the send's **Details** in **History**: each person who didn't get it shows the reason in plain words, such as "LatestArr couldn't connect to the email server", with the mail server's own message under it. When everyone failed for the same reason, it's said once at the top, with a link to **Email servers**. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+  <details><summary>Technical details</summary>
+
+  - `GET /api/newsletters` adds a `summary` to each newsletter: `sourceCount`, `recipientCount` (active, subscribed people across its groups, each counted once), `nextSendAt` (null when paused) and `lastRun` (`id`, `status`, `startedAt`, `finishedAt`, `itemCountIncluded`, `recipientCount`). Other newsletter responses are unchanged.
+  - A preview, test send or send that reads a source sets its status to `ok`, `lastCheckedAt` to now and clears `lastError`. A failure doesn't change the status. Only Test does that.
+  - The global rate limit (300 requests a minute) now applies only to `/api/*`. The stricter limits on sign-in routes are unchanged.
+
+  </details>
+
+- each newsletter's row shows its **next send** and how its **last send** went. Click **Last send** to open its History. A newsletter that can't send says so on its row, such as "Won't send: no email server", and turning on **Scheduled** for one warns you. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+  **Updated:** a source counts as tested once a preview or send has read it, so it no longer shows as "Not yet tested" on Sources and the dashboard after it has worked.
+
+  **Updated:** small headings are in sentence case rather than all caps, and the newsletter form no longer says "Schedule" twice. An email server that isn't picked reads "None chosen". The Users page now explains how to change your own name or password with the account menu.
+
+- Choose where each source's **Where to watch** button appears. Edit a source on **Sources** and turn sections off under **Where to watch**: for example, turn off Books and Audiobooks on Jellyfin when your books live in BookOrbit, and only **Read on BookOrbit** shows there. The choice applies to every newsletter and doesn't change what's read from the source. Sources you don't change keep the buttons they have today. Thanks to [chiefcastor](https://github.com/chiefcastor) for asking (#540). ([#550](https://github.com/jshields-ca/LatestArr/pull/550))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New nullable `source_connections.watch_kinds` (migration `0016_where_to_watch`). Null means every kind, as before. `POST` and `PATCH /api/sources` take `watchKinds` (media kinds, or `null` to reset); kinds the source doesn't have are dropped, and a choice of all of them is stored as `null` so a kind the source gains later shows its button too.
+  - `buildSourceButtons` keeps only the chosen kinds. A source left with none gets no button anywhere, including the top and end placements. Sources sharing a Public URL (Plex and its Tautulli) still make one button, under every kind either one keeps.
+  - The design editor's sample uses the same choice.
+  </details>
+
+- your own settings in **Edit profile** (#496), saved to your account so they follow you to any browser: ([#558](https://github.com/jshields-ca/LatestArr/pull/558))
+
+  - **Theme:** dark, light, or match your device. The theme button in the header saves to your account too.
+  - **Time zone and clock:** show dates in a time zone of your choice, on a 12-hour or 24-hour clock. Newsletters keep their own time zone for sending.
+  - **Sign-ins:** see each browser or device you're signed in on, when it was last used, and sign one out, or **Sign out everywhere else**.
+  - **Update notices** (admins): turn off the new release notice. A security release still shows. Hiding a notice until the next release now holds in every browser, not just the one you hid it in.
+
+  <details><summary>Technical details</summary>
+
+  - New `users.preferences` (JSON) and `sessions.last_seen_at` columns (migration 0018). Preferences are checked one by one with a strict schema (`theme`, `timeZone`, `timeFormat`, `updateNotices`, `dismissedUpdate`), so an unknown key or time zone is refused, and a stored value that no longer parses falls back to its default.
+  - `PATCH /api/auth/me` takes `preferences` (only the keys sent change). `GET /api/auth/me` and sign-in return them.
+  - `GET /api/auth/sessions` lists your own sessions that haven't expired. `DELETE /api/auth/sessions/:id` signs one out, and `POST /api/auth/sessions/sign-out-others` signs out all but the current one. The id shown is a hash of the stored key, never the cookie or the key itself, and only your own sessions can be signed out. Sign-outs are logged.
+  - `last_seen_at` is written at most every 5 minutes per session.
+  - Until the account has a theme, each browser keeps its own, so nobody's theme changes on upgrade.
+
+  </details>
+
+### Fixed
+
+- loading pages no longer counts toward the rate limit, so reloading a few pages quickly can't show a "Rate limit exceeded" error page. The limit still covers the API. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+### Other
+
+- **Updated:** The SQLite library (better-sqlite3) is now version 13. Nothing changes in how LatestArr stores or backs up data, and no action is needed. ([#548](https://github.com/jshields-ca/LatestArr/pull/548))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - better-sqlite3 12.11.1 → 13.2.0 (bundled SQLite 3.54.1). Version 13 ships ready-built binaries for Linux (glibc and musl), macOS and Windows on x64 and arm64 inside the package, so installing it no longer downloads or compiles anything. It sets `"gypfile": false` to say so, but pnpm still ran `node-gyp rebuild` because the package was listed in `pnpm.onlyBuiltDependencies`. That failed in the Docker build, whose Alpine stage has no Python or compiler. better-sqlite3 now moves to `pnpm.ignoredBuiltDependencies`, so pnpm skips the build and the bundled binary loads at run time. The Dockerfile is unchanged, and the image gains no build tools. Supersedes #468.
+  </details>
+
 ## [0.13.3] - 2026-12-18
 
 ### Other

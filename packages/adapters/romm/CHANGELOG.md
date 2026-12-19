@@ -1,5 +1,12 @@
 # @latestarr/adapter-romm
 
+## 0.14.0
+
+### Patch Changes
+
+- Updated dependencies [[`2cb48fd`](https://github.com/jshields-ca/LatestArr/commit/2cb48fd24a7cf5abe16b608b88b3d622f83e0cfa), [`5f5cb05`](https://github.com/jshields-ca/LatestArr/commit/5f5cb056596c06784cfcd17cf391317a1c4f08c4)]:
+  - @latestarr/adapter-core@0.14.0
+
 ## 0.13.3
 
 ### Patch Changes
