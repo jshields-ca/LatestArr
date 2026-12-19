@@ -262,6 +262,10 @@ export const newsletters = sqliteTable("newsletters", {
   // column defaults to false so existing newsletters keep sending as
   // before; the create route turns it on for new ones.
   skipWhenEmpty: integer("skip_when_empty", { mode: "boolean" }).notNull().default(false),
+  // List an item once when two servers over the same files both have it,
+  // matched on IMDb, TMDB, TVDB or ISBN (#392). Off, so nobody's list
+  // changes unless they ask.
+  showOnceAcrossServers: integer("show_once_across_servers", { mode: "boolean" }).notNull().default(false),
   // No longer used: the font, intro, footer note, and buttons now belong to
   // the design (templates.settings.content). Kept for one release so an
   // upgrade can be rolled back; apps/server/src/render/

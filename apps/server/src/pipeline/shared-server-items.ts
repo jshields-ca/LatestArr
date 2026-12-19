@@ -41,7 +41,7 @@ const FILLABLE = [
   "seriesUrl",
 ] as const satisfies readonly (keyof NewItem)[];
 
-function fillGaps(kept: NewItem, other: NewItem): void {
+export function fillGaps(kept: NewItem, other: NewItem): void {
   for (const field of FILLABLE) {
     const value = other[field];
     if (kept[field] === undefined && value !== undefined) Object.assign(kept, { [field]: value });

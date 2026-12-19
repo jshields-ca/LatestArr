@@ -166,6 +166,17 @@ describe("fetchRecentItems", () => {
     expect(items.find((item) => item.externalId === "book1")?.contentLabel).toBe("Audiobook");
   });
 
+  // #392: to match the same book on another server.
+  it("reads a book's ISBN and ASIN, when it has them", async () => {
+    serve({ items: { lib1: [
+          { ...baseItem, id: "book1", media: { metadata: { ...baseItem.media.metadata, isbn: "0-306-40615-2", asin: "B00ABC1234" } }, addedAt: 1700000000000, updatedAt: 1700000000000 },
+          { ...baseItem, id: "book2", media: { metadata: { ...baseItem.media.metadata, isbn: null, asin: "" } }, addedAt: 1700000000001, updatedAt: 1700000000001 },
+        ] } });
+    const items = await audiobookshelfAdapter.fetchRecentItems(config, { since: new Date(0), libraryIds: ["lib1"] });
+    expect(items.find((item) => item.externalId === "book1")?.outsideIds).toEqual({ isbn: "9780306406157", asin: "B00ABC1234" });
+    expect(items.find((item) => item.externalId === "book2")?.outsideIds).toBeUndefined();
+  });
+
   it("builds an absolute, token-bearing posterUrl when the item has a coverPath", async () => {
     serve({ items: { lib1: [
           {

@@ -17,6 +17,10 @@ export interface AudiobookshelfMetadata {
   description?: string;
   // Documented as a string (e.g. "2008"), not a number.
   publishedYear?: string;
+  /** Either may be null or missing; used to match the same book on another
+   * server (#392). */
+  isbn?: string | null;
+  asin?: string | null;
 }
 
 export interface AudiobookshelfLibraryItem {

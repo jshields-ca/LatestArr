@@ -150,6 +150,65 @@ describe("fetchRecentItems", () => {
     expect(items[1]?.subtitle).toBe("S01E01 - Ep");
   });
 
+  // #392: the IDs other sites give an item, to match it on another server.
+  it("reads each item's outside IDs, and its show's when asked", async () => {
+    mockIdentity();
+    mockLibraries("show");
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        MediaContainer: {
+          Metadata: [
+            { ...baseItem, ratingKey: "1", type: "movie", addedAt: 1700000000, Guid: [{ id: "imdb://tt0111161" }, { id: "tmdb://278" }] },
+            {
+              ...baseItem,
+              ratingKey: "2",
+              title: "Pilot",
+              type: "episode",
+              grandparentTitle: "Show",
+              grandparentRatingKey: "50",
+              parentIndex: 1,
+              index: 3,
+              addedAt: 1700000001,
+              Guid: [{ id: "tvdb://349232" }],
+            },
+            { ...baseItem, ratingKey: "3", title: "Season 2", type: "season", parentTitle: "Show", parentRatingKey: "50", index: 2, addedAt: 1700000002 },
+          ],
+        },
+      }),
+    );
+    // The show, looked up once for both.
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ MediaContainer: { Metadata: [{ ratingKey: "50", type: "show", title: "Show", Guid: [{ id: "tvdb://81189" }, { id: "imdb://tt0903747" }] }] } }),
+    );
+
+    const items = await plexAdapter.fetchRecentItems(config, { since: new Date(0), outsideIds: true });
+
+    expect(String(mockFetch.mock.calls[2]![0])).toContain("includeGuids=1");
+    const showRequest = new URL(String(mockFetch.mock.calls[3]![0]));
+    expect(showRequest.pathname).toBe("/library/metadata/50");
+    expect(showRequest.searchParams.get("includeGuids")).toBe("1");
+    expect(items.find((item) => item.kind === "movie")?.outsideIds).toEqual({ imdb: "tt0111161", tmdb: "278" });
+    const episode = items.find((item) => item.kind === "tv_episode")!;
+    expect(episode.outsideIds).toEqual({ tvdb: "349232" });
+    expect(episode.show).toEqual({ outsideIds: { tvdb: "81189", imdb: "tt0903747" }, season: 1, episode: 3 });
+    expect(items.find((item) => item.kind === "tv_season")?.show).toEqual({ outsideIds: { tvdb: "81189", imdb: "tt0903747" }, season: 2 });
+  });
+
+  it("doesn't look up shows unless asked", async () => {
+    mockIdentity();
+    mockLibraries("show");
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        MediaContainer: {
+          Metadata: [{ ...baseItem, ratingKey: "2", type: "episode", grandparentRatingKey: "50", parentIndex: 1, index: 1, addedAt: 1700000001 }],
+        },
+      }),
+    );
+    const items = await plexAdapter.fetchRecentItems(config, { since: new Date(0) });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(items[0]?.show).toBeUndefined();
+  });
+
   // #476: most albums have no description; Tautulli's newsletter shows the
   // artist's bio instead, and so does this, looked up once per artist.
   it("gives an album with no description its artist's bio", async () => {

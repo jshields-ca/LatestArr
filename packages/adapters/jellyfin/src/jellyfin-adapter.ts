@@ -9,11 +9,12 @@ import type {
   SourceLibrary,
   SourceUser,
 } from "@latestarr/adapter-core";
-import { readNewest, trimTrailingSlashes } from "@latestarr/adapter-core";
+import { outsideIdsFrom, readNewest, trimTrailingSlashes, type OutsideIds } from "@latestarr/adapter-core";
 import {
   type BaseItem,
   buildImageUrl,
   fetchImage,
+  getItemsWithProviderIds,
   getMediaFolders,
   getRecentItems,
   getServerInfo,
@@ -106,8 +107,35 @@ function toNewItem(
     runtimeMinutes: seconds && (kind === "movie" || isEpisode) ? Math.round(seconds / 60) : undefined,
     durationSeconds: seconds && kind === "audiobook" ? seconds : undefined,
     externalUrl: itemLink(flavor, config.publicUrl ?? config.baseUrl, item, item.ServerId ?? serverId),
+    ...(outsideIdsFrom(item.ProviderIds) && { outsideIds: outsideIdsFrom(item.ProviderIds) }),
     raw: item,
   };
+}
+
+// As in the Plex adapter: a few requests at most, 50 shows to each.
+const MAX_SHOW_LOOKUPS = 150;
+const SHOWS_PER_REQUEST = 50;
+
+/** The outside IDs of these episodes' shows, by series id. Best-effort. */
+async function showOutsideIds(
+  flavor: ServerFlavor,
+  baseUrl: string,
+  apiKey: string,
+  items: BaseItem[],
+): Promise<Map<string, OutsideIds>> {
+  const ids = [...new Set(items.flatMap((item) => (item.Type === "Episode" && item.SeriesId ? [item.SeriesId] : [])))].slice(
+    0,
+    MAX_SHOW_LOOKUPS,
+  );
+  const found = new Map<string, OutsideIds>();
+  for (let i = 0; i < ids.length; i += SHOWS_PER_REQUEST) {
+    const shows = await getItemsWithProviderIds(flavor, baseUrl, apiKey, ids.slice(i, i + SHOWS_PER_REQUEST)).catch(() => []);
+    for (const show of shows) {
+      const outside = outsideIdsFrom(show.ProviderIds);
+      if (outside) found.set(show.Id, outside);
+    }
+  }
+  return found;
 }
 
 function createAdapter(flavor: ServerFlavor): SourceAdapter {
@@ -185,6 +213,16 @@ function createAdapter(flavor: ServerFlavor): SourceAdapter {
           if (Number.isNaN(addedAt.getTime()) || addedAt < params.since) continue;
           seen.add(item.Id);
           results.push(toNewItem(flavor, config, item, kind, addedAt, serverId));
+        }
+      }
+      // A show's IDs match an episode more reliably than its own (#392):
+      // looked up only for a newsletter that lists items once across servers.
+      if (params.outsideIds) {
+        const shows = await showOutsideIds(flavor, config.baseUrl, apiKey, results.map((item) => item.raw as BaseItem));
+        for (const item of results) {
+          const raw = item.raw as BaseItem;
+          const show = raw.SeriesId ? shows.get(raw.SeriesId) : undefined;
+          if (show) item.show = { outsideIds: show, season: raw.ParentIndexNumber, episode: raw.IndexNumber };
         }
       }
       return results;

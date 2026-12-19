@@ -15,6 +15,7 @@ const base: Newsletter = {
   isEnabled: true,
   lookbackDays: 7,
   skipWhenEmpty: true,
+  showOnceAcrossServers: false,
   createdAt: "2026-12-01T00:00:00.000Z",
   updatedAt: "2026-12-01T00:00:00.000Z",
   summary: { sourceCount: 1, recipientCount: 3, nextSendAt: null, lastRun: null },

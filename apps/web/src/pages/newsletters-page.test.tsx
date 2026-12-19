@@ -50,6 +50,7 @@ const weeklyDigest = {
   isEnabled: true,
   lookbackDays: 7,
   skipWhenEmpty: false,
+  showOnceAcrossServers: false,
   emailFont: "ubuntu",
   introText: null,
   footerNote: null,
@@ -742,6 +743,32 @@ describe("NewslettersPage", () => {
       expect(
         within(panel).getByText("If Home Tautulli reads the same server, only libraries chosen on both are read, there and here."),
       ).toBeInTheDocument();
+    });
+
+    // #392: Plex and Jellyfin over the same files.
+    it("offers to show each item once when two sources are linked, saving straight away", async () => {
+      const jellyfin = { ...plex, id: "s-jf", name: "Jellyfin", kind: "jellyfin" };
+      const user = userEvent.setup();
+      const routes = baseRoutes({
+        "/api/newsletters": jsonResponse(200, { newsletters: [weeklyDigest] }),
+        "/api/newsletters/n1": jsonResponse(200, { newsletter: weeklyDigest, sources: [plex, jellyfin], recipientGroups: [] }),
+        "/api/newsletters/n1/send-runs": jsonResponse(200, { sendRuns: [] }),
+      });
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === "/api/newsletters/n1" && init?.method === "PATCH") {
+          return Promise.resolve(jsonResponse(200, { newsletter: { ...weeklyDigest, ...JSON.parse(String(init.body)) } }));
+        }
+        if (url in routes) return Promise.resolve((routes as Record<string, unknown>)[url]);
+        throw new Error(`Unexpected fetch to ${url}`);
+      });
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      const toggle = await screen.findByRole("switch", { name: "Show each item once across servers" });
+      expect(toggle).not.toBeChecked();
+      await user.click(toggle);
+      await waitFor(() => expect(toggle).toBeChecked());
+      const patch = fetchMock.mock.calls.find(([url, init]) => url === "/api/newsletters/n1" && init?.method === "PATCH");
+      expect(JSON.parse(patch![1].body)).toEqual({ showOnceAcrossServers: true });
     });
 
     it("can still go back to all of them when the libraries can't be listed, and stays open when a save fails", async () => {

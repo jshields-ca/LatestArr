@@ -1317,3 +1317,77 @@ describe("unsubscribing", () => {
     expect(message.headers).toBeUndefined();
   });
 });
+
+// #392: two different servers over the same files, Plex and Jellyfin.
+describe("Plex and Jellyfin over the same films, linked to one newsletter", () => {
+  const now = new Date();
+
+  function mockPlexAndJellyfin() {
+    mockFetch.mockImplementation((input: unknown) => {
+      const url = new URL(String(input));
+      if (url.host === "plex.local:32400") {
+        if (url.pathname === "/identity") return Promise.resolve(jsonResponse({ MediaContainer: { machineIdentifier: "srv-plex" } }));
+        if (url.pathname === "/library/sections") {
+          return Promise.resolve(jsonResponse({ MediaContainer: { Directory: [{ key: "1", title: "Films", type: "movie" }] } }));
+        }
+        if (url.pathname === "/library/sections/1/recentlyAdded") {
+          const first = url.searchParams.get("X-Plex-Container-Start") === "0";
+          const Metadata = first
+            ? [
+                { ratingKey: "1", type: "movie", title: "Dune", addedAt: Math.floor(now.getTime() / 1000), Guid: [{ id: "imdb://tt1160419" }] },
+                { ratingKey: "2", type: "movie", title: "Heat", addedAt: Math.floor(now.getTime() / 1000), Guid: [{ id: "tmdb://949" }] },
+              ]
+            : [];
+          return Promise.resolve(jsonResponse({ MediaContainer: { Metadata } }));
+        }
+      }
+      if (url.host === "jellyfin.local:8096") {
+        if (url.pathname === "/System/Info") return Promise.resolve(jsonResponse({ Id: "srv-jf", ServerName: "Jellyfin" }));
+        if (url.pathname === "/Items") {
+          const first = url.searchParams.get("StartIndex") === "0";
+          const Items = first
+            ? [
+                { Id: "a", Name: "Dune", Type: "Movie", DateCreated: now.toISOString(), ProviderIds: { Imdb: "tt1160419", Tmdb: "438631" } },
+                { Id: "b", Name: "Heat", Type: "Movie", DateCreated: now.toISOString(), ProviderIds: { Tmdb: "949" } },
+                { Id: "c", Name: "Alien", Type: "Movie", DateCreated: now.toISOString(), ProviderIds: { Imdb: "tt0078748" } },
+              ]
+            : [];
+          return Promise.resolve(jsonResponse({ Items }));
+        }
+      }
+      return Promise.reject(new Error(`Unexpected request to ${url.host}${url.pathname}`));
+    });
+  }
+
+  async function newsletterWithBoth() {
+    const newsletterId = await createNewsletter();
+    for (const payload of [
+      { name: "Plex", kind: "plex", baseUrl: "http://plex.local:32400", credentials: { token: "tok" } },
+      { name: "Jellyfin", kind: "jellyfin", baseUrl: "http://jellyfin.local:8096", credentials: { apiKey: "key" } },
+    ]) {
+      const source = await app.inject(authed({ method: "POST", url: "/api/sources", payload }));
+      await app.inject(
+        authed({ method: "POST", url: `/api/newsletters/${newsletterId}/sources`, payload: { sourceConnectionId: source.json().source.id } }),
+      );
+    }
+    return newsletterId;
+  }
+
+  async function previewTitles(newsletterId: string): Promise<string[]> {
+    const response = await app.inject(authed({ method: "POST", url: `/api/newsletters/${newsletterId}/preview` }));
+    expect(response.statusCode).toBe(200);
+    return (response.json().items as { title: string }[]).map((item) => item.title).sort();
+  }
+
+  it("lists each film twice until the newsletter is set to show it once", async () => {
+    const newsletterId = await newsletterWithBoth();
+    mockPlexAndJellyfin();
+    expect(await previewTitles(newsletterId)).toEqual(["Alien", "Dune", "Dune", "Heat", "Heat"]);
+
+    const saved = await app.inject(
+      authed({ method: "PATCH", url: `/api/newsletters/${newsletterId}`, payload: { showOnceAcrossServers: true } }),
+    );
+    expect(saved.json().newsletter.showOnceAcrossServers).toBe(true);
+    expect(await previewTitles(newsletterId)).toEqual(["Alien", "Dune", "Heat"]);
+  });
+});

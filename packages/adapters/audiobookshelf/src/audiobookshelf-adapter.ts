@@ -8,7 +8,7 @@ import type {
   SourceLibrary,
   SourceUser,
 } from "@latestarr/adapter-core";
-import { MAX_RECENT_ITEMS, readNewest } from "@latestarr/adapter-core";
+import { MAX_RECENT_ITEMS, outsideIdsFrom, readNewest } from "@latestarr/adapter-core";
 import {
   buildCoverUrl,
   buildItemWebUrl,
@@ -25,6 +25,7 @@ import {
 // its new episodes are read separately (#511), as podcast_episode.
 function mapItem(item: AudiobookshelfLibraryItem, baseUrl: string, token: string, webUrl: string): NewItem {
   const metadata = item.media.metadata;
+  const outsideIds = outsideIdsFrom({ isbn: metadata.isbn ?? undefined, asin: metadata.asin ?? undefined });
   return {
     id: item.id,
     externalId: item.id,
@@ -37,6 +38,7 @@ function mapItem(item: AudiobookshelfLibraryItem, baseUrl: string, token: string
     releaseDate: metadata.publishedYear ? new Date(metadata.publishedYear) : undefined,
     posterUrl: item.media.coverPath ? buildCoverUrl(baseUrl, token, item.id) : undefined,
     externalUrl: buildItemWebUrl(webUrl, item.id),
+    ...(outsideIds && { outsideIds }),
     raw: item,
   };
 }

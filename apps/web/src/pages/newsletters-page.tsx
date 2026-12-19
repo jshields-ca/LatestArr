@@ -438,16 +438,20 @@ function AddNewsletterDialog({
 type LinkedSource = NewsletterDetail["sources"][number];
 
 function LinkedSources({
-  newsletterId,
+  newsletter,
   sources,
   allSources,
   onChange,
+  onNewsletterChanged,
 }: {
-  newsletterId: string;
+  newsletter: Newsletter;
   sources: LinkedSource[];
   allSources: SourceConnection[];
   onChange: (sources: LinkedSource[]) => void;
+  onNewsletterChanged: (newsletter: Newsletter) => void;
 }) {
+  const newsletterId = newsletter.id;
+  const [showOnceSave, setShowOnceSave] = useState<SaveState>({ status: "idle" });
   const [selectedId, setSelectedId] = useState("");
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -625,6 +629,36 @@ function LinkedSources({
           If Plex and Tautulli here read the same server, each new item is listed once, with Plex's details and
           links. Tautulli still provides Most watched. Libraries left out on either one are left out of both.
         </p>
+      ) : null}
+      {sources.length > 1 || newsletter.showOnceAcrossServers ? (
+        <div className="flex items-start gap-3">
+          <Switch
+            id={`show-once-${newsletterId}`}
+            checked={newsletter.showOnceAcrossServers}
+            onCheckedChange={(showOnceAcrossServers) =>
+              void saveField(
+                newsletterId,
+                { showOnceAcrossServers },
+                setShowOnceSave,
+                onNewsletterChanged,
+                "Couldn't change that setting.",
+              )
+            }
+            disabled={showOnceSave.status === "saving"}
+            aria-describedby={`show-once-${newsletterId}-hint`}
+            className="mt-0.5"
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor={`show-once-${newsletterId}`}>Show each item once across servers</Label>
+              <SaveStatus state={showOnceSave} />
+            </div>
+            <p id={`show-once-${newsletterId}-hint`} className="text-xs text-muted-foreground">
+              For two servers over the same files, like Plex and Jellyfin. Items with the same IMDb, TMDB, TVDB or ISBN
+              are listed once, from the source listed first. Items without those IDs are always listed.
+            </p>
+          </div>
+        </div>
       ) : null}
       {availableToAdd.length > 0 ? (
         <div className="flex items-center gap-2">
@@ -1560,7 +1594,8 @@ function NewsletterCard({
                       <>
                         <DesignPicker newsletter={newsletter} templates={allTemplates} onChanged={onChanged} />
                         <LinkedSources
-                          newsletterId={newsletter.id}
+                          newsletter={newsletter}
+                          onNewsletterChanged={onChanged}
                           sources={detail.sources}
                           allSources={allSources}
                           onChange={(sources) => {
