@@ -120,7 +120,7 @@ function SidebarFoot() {
             Docs
           </a>
         </div>
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-4">
           <a
             href={REPO_URL}
             target="_blank"
@@ -142,7 +142,7 @@ function SidebarFoot() {
                 <Star className="size-4 fill-current" />
               </button>
             </PopoverTrigger>
-            <PopoverContent side="top" align="end">
+            <PopoverContent side="top" align="end" aria-label="Star on GitHub">
               <StarPopoverContent />
             </PopoverContent>
           </Popover>
