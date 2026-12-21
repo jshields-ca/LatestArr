@@ -76,6 +76,10 @@ const PUBLIC = new Set([
   "POST /api/unsubscribe",
   "POST /api/unsubscribe/:token",
   "GET /api/unsubscribe/:token",
+  // Pley reads LatestArr's app description, and sends the browser back to
+  // the callback, which checks the session itself (pley-oauth.test.ts).
+  "GET /api/pley/client.json",
+  "GET /api/pley/callback",
   // Also registered only with OIDC configured, so not in this app:
   // POST /api/auth/oidc/link and DELETE /api/auth/me/sso need a session,
   // which oidc.test.ts checks.
@@ -85,6 +89,9 @@ const PUBLIC = new Set([
 // fails the test below until it's added here, so every route's access is a
 // deliberate choice.
 const ROLE_NEEDED: Record<string, Role> = {
+  "GET /api/pley/oauth": "admin",
+  "POST /api/pley/authorize": "admin",
+
   "GET /api/auth/me": "viewer",
   "PATCH /api/auth/me": "viewer",
   "GET /api/auth/sessions": "viewer",

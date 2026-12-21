@@ -137,7 +137,7 @@ describe("verifyServer", () => {
   });
 
   it("doesn't check a session from a Pley older than proofs", async () => {
-    await verifyServer("http://pley.lan:7539", { token: "tok", username: "jo", serverId: "srv1" });
+    await verifyServer("http://pley.lan:7539", { serverId: "srv1" });
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });

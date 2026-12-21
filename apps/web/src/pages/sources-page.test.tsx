@@ -153,8 +153,12 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
 
     await user.click(screen.getByRole("button", { name: "Add source" }));
     const dialog = await screen.findByRole("dialog");
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: false, reason: "Needs WEB_ORIGIN." }));
     selectOption(within(dialog).getByLabelText("Source type"), "Pley");
     expect(within(dialog).getByText(/keeps only that sign-in, never the password/)).toBeInTheDocument();
+    // Pley's page can't be used without a public address, and says why.
+    expect(await within(dialog).findByText("Needs WEB_ORIGIN.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /On Pley's page/ })).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Name"), "Home Pley");
     await user.type(within(dialog).getByLabelText("Base URL"), "http://localhost:7539");
     await user.type(within(dialog).getByLabelText("Pley username"), "jo");
@@ -188,6 +192,7 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
     render(<SourcesPage />);
     await screen.findByText("Home Pley");
 
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: false, reason: "Needs WEB_ORIGIN." }));
     await user.click(screen.getByRole("button", { name: "Edit Home Pley" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Pley username (leave blank to keep the current sign-in)")).toBeInTheDocument();
@@ -198,6 +203,56 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       await within(dialog).findByText("Fill in the username and password to sign in again, or leave them blank to keep the current sign-in."),
     ).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")).toBe(false);
+  });
+
+  describe("signing in on Pley's page (#526)", () => {
+    const assign = vi.fn();
+    beforeEach(() => {
+      vi.stubGlobal("location", { ...window.location, assign, href: window.location.href });
+    });
+    afterEach(() => assign.mockReset());
+
+    it("sends the browser to Pley instead of asking for a password", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [] });
+      render(<SourcesPage />);
+      await screen.findByText("No sources yet");
+
+      await user.click(screen.getByRole("button", { name: "Add source" }));
+      const dialog = await screen.findByRole("dialog");
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: true }));
+      selectOption(within(dialog).getByLabelText("Source type"), "Pley");
+      const page = within(dialog).getByRole("radio", { name: /On Pley's page/ });
+      await waitFor(() => expect(page).toBeEnabled());
+      await user.click(page);
+      expect(within(dialog).queryByLabelText("Pley password")).not.toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText("Name"), "Home Pley");
+      await user.type(within(dialog).getByLabelText("Base URL"), "http://localhost:7539");
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { url: "https://pley.example.com/oauth/authorize?state=x" }));
+      await user.click(within(dialog).getByRole("button", { name: "Continue to Pley" }));
+
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://pley.example.com/oauth/authorize?state=x"));
+      const [, init] = findMutatingCall("/api/pley/authorize");
+      expect(JSON.parse(init.body as string)).toEqual({ name: "Home Pley", baseUrl: "http://localhost:7539" });
+    });
+
+    it("signs an existing source in again on Pley's page", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [{ ...exampleSource, id: "p1", name: "Home Pley", kind: "pley" }] });
+      render(<SourcesPage />);
+      await screen.findByText("Home Pley");
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: true }));
+      await user.click(screen.getByRole("button", { name: "Edit Home Pley" }));
+      const dialog = await screen.findByRole("dialog");
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { url: "https://pley.example.com/oauth/authorize?state=y" }));
+      await user.click(await within(dialog).findByRole("button", { name: "Sign in again on Pley's page" }));
+
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://pley.example.com/oauth/authorize?state=y"));
+      const [, init] = findMutatingCall("/api/pley/authorize");
+      expect(JSON.parse(init.body as string)).toEqual({ sourceId: "p1" });
+    });
   });
 
   it("explains that a Tautulli source has no item links without a Public URL", async () => {

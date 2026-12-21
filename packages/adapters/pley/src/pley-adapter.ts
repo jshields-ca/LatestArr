@@ -20,6 +20,7 @@ import {
   trimTrailingSlashes,
 } from "@latestarr/adapter-core";
 import {
+  exchangeCode,
   fetchImage,
   getChildren,
   getItem,
@@ -30,9 +31,12 @@ import {
   getUsers,
   imageUrl,
   type LibraryKind,
+  type PleyGrant,
   type PleyItem,
   type PleyLibrary,
-  type PleySession,
+  refreshGrant,
+  revokeGrant,
+  SIGNED_OUT_MESSAGE,
   signIn,
   signOut,
   verifyServer,
@@ -54,18 +58,126 @@ function typedSignIn(credentials: Record<string, string>): { username: string; p
   return { username, password, ...(code && { code }) };
 }
 
-function sessionOf(config: SourceConnectionConfig): PleySession {
-  const { token, username, serverId, proofId, proofKey } = config.credentials;
-  if (!token || !serverId) throw new Error("This Pley source isn't signed in. Edit it and sign in.");
-  return { token, username: username ?? "", serverId, ...(proofId && proofKey && { proofId, proofKey }) };
+type Proof = { serverId: string; proofId?: string; proofKey?: string };
+
+function proofOf(credentials: Record<string, string>): Proof {
+  const { serverId, proofId, proofKey } = credentials;
+  if (!serverId || !(credentials.token || credentials.refreshToken)) {
+    throw new Error("This Pley source isn't signed in. Edit it and sign in.");
+  }
+  return { serverId, ...(proofId && proofKey && { proofId, proofKey }) };
 }
 
-/** The session, once the server at the address has proved it's the one
- *  signed in to. */
-async function connect(config: SourceConnectionConfig): Promise<PleySession> {
-  const session = sessionOf(config);
-  await verifyServer(config.baseUrl, session);
-  return session;
+/** Whether the source signed in through Pley's page (OAuth) rather than
+ *  with a username and password. */
+function isGrant(credentials: Record<string, string>): boolean {
+  return Boolean(credentials.refreshToken);
+}
+
+function grantOf(credentials: Record<string, string>): PleyGrant {
+  return {
+    accessToken: credentials.accessToken ?? "",
+    refreshToken: credentials.refreshToken ?? "",
+    expiresAt: Number(credentials.expiresAt) || 0,
+    clientId: credentials.clientId ?? "",
+    ...proofOf(credentials),
+  };
+}
+
+/** What's stored for an OAuth sign-in. */
+export function grantCredentials(grant: PleyGrant, username: string): Record<string, string> {
+  return {
+    accessToken: grant.accessToken,
+    refreshToken: grant.refreshToken,
+    expiresAt: String(grant.expiresAt),
+    clientId: grant.clientId,
+    username,
+    serverId: grant.serverId,
+    ...(grant.proofId && grant.proofKey && { proofId: grant.proofId, proofKey: grant.proofKey }),
+  };
+}
+
+// Each refresh token works once, and one used twice ends the sign-in. So a
+// refresh in progress is shared by everyone holding the same token, and
+// what replaced a token is remembered, for a caller that read the
+// credentials before they were saved (two newsletters going out at once).
+const refreshing = new Map<string, Promise<Record<string, string>>>();
+const successors = new Map<string, Record<string, string>>();
+
+/** Test-only: forgets every refresh. */
+export function clearRefreshes(): void {
+  refreshing.clear();
+  successors.clear();
+}
+
+function newest(credentials: Record<string, string>): Record<string, string> {
+  let current = credentials;
+  for (let next = successors.get(current.refreshToken ?? ""); next; next = successors.get(current.refreshToken ?? "")) {
+    current = next;
+  }
+  return current;
+}
+
+async function renew(config: SourceConnectionConfig, current: Record<string, string>): Promise<Record<string, string>> {
+  const token = current.refreshToken!;
+  let pending = refreshing.get(token);
+  if (!pending) {
+    pending = (async () => {
+      // A refresh token goes only to a server that has just proved itself.
+      await verifyServer(config.baseUrl, proofOf(current), { fresh: true });
+      const next = grantCredentials(await refreshGrant(config.baseUrl, grantOf(current)), current.username ?? "");
+      successors.set(token, next);
+      // A failed save keeps the new tokens for this run; after a restart
+      // the old refresh token is refused, and the source signs in again.
+      await config.saveCredentials?.(next).catch(() => undefined);
+      return next;
+    })().finally(() => refreshing.delete(token));
+    refreshing.set(token, pending);
+  }
+  return pending;
+}
+
+/**
+ * The token to send, once the server at the address has proved it's the
+ * one signed in to: the session's, or an OAuth access token, renewed when
+ * it has under a minute left (or `force`d, after a refusal).
+ */
+async function bearer(config: SourceConnectionConfig, force = false): Promise<string> {
+  const stored = config.credentials;
+  await verifyServer(config.baseUrl, proofOf(stored));
+  if (!isGrant(stored)) return stored.token!;
+  let current = newest(stored);
+  if (force || !current.accessToken || Number(current.expiresAt) - 60_000 <= Date.now()) {
+    current = await renew(config, current);
+  }
+  if (current !== stored) Object.assign(stored, current);
+  return current.accessToken!;
+}
+
+/** Runs `use` with the token, renewing an OAuth access token Pley refused
+ *  (revoked, or the clock is off) and trying once more. */
+async function withToken<T>(config: SourceConnectionConfig, use: (token: string) => Promise<T>): Promise<T> {
+  const token = await bearer(config);
+  try {
+    return await use(token);
+  } catch (err) {
+    if (!isGrant(config.credentials) || !(err instanceof Error) || err.message !== SIGNED_OUT_MESSAGE) throw err;
+    return use(await bearer(config, true));
+  }
+}
+
+/**
+ * Finishes a sign-in on Pley's page: exchanges the code it sent the browser
+ * back with, and returns what to store. The token answer comes from
+ * baseUrl itself, so the server is checked by its proof from then on.
+ */
+export async function completeOAuthSignIn(
+  baseUrl: string,
+  input: { code: string; verifier: string; clientId: string; redirectUri: string },
+): Promise<Record<string, string>> {
+  const grant = await exchangeCode(baseUrl, input);
+  const me = await getMe(baseUrl, grant.accessToken);
+  return grantCredentials(grant, me.username);
 }
 
 function webUrl(config: SourceConnectionConfig): string {
@@ -225,6 +337,54 @@ async function showOutsideIds(baseUrl: string, token: string, showIds: number[])
   return found;
 }
 
+/** What's new in the libraries asked for, all kinds together. */
+async function fetchRecent(config: SourceConnectionConfig, token: string, params: FetchRecentItemsParams): Promise<NewItem[]> {
+  const wanted = params.mediaKinds ? new Set(params.mediaKinds) : undefined;
+  const chosen = params.libraryIds && params.libraryIds.length > 0 ? new Set(params.libraryIds) : undefined;
+  const libraries = (await getLibraries(config.baseUrl, token)).filter((library) => {
+    const kind = KIND_OF_LIBRARY[library.kind];
+    return kind && (!wanted || wanted.has(kind)) && (!chosen || chosen.has(String(library.id)));
+  });
+
+  const results: NewItem[] = [];
+  const shows = new Map<number, PleyItem>();
+  for (const library of libraries) {
+    const kind = KIND_OF_LIBRARY[library.kind];
+    const items =
+      kind === "tv_episode"
+        ? await newEpisodesOfLibrary(config, token, library, params, shows)
+        : await newestOfLibrary(config, token, library, kind, params);
+    results.push(...items);
+  }
+
+  // A show's IDs match an episode more reliably than its own (#392):
+  // looked up only for a newsletter that lists items once across
+  // servers. Movies' IDs aren't: Pley gives them only in a movie's
+  // details, and asking for those starts it reading the video ahead.
+  if (params.outsideIds && shows.size > 0) {
+    const ids = await showOutsideIds(config.baseUrl, token, [...shows.keys()]);
+    for (const item of results) {
+      const raw = item.raw as PleyItem;
+      const show = item.kind === "tv_episode" && raw.grandparent_id !== undefined ? ids.get(raw.grandparent_id) : undefined;
+      if (show) item.show = { outsideIds: show, season: raw.parent_index, episode: raw.index };
+    }
+  }
+
+  // Newest first across libraries, so a section showing the first few
+  // doesn't favour the first library read.
+  if (libraries.length > 1) results.sort((a, b) => b.addedAt.getTime() - a.addedAt.getTime());
+  // An album with no description of its own gets its artist's (#476).
+  await fillAlbumOverviews(
+    results,
+    (item) => {
+      const artist = (item.raw as PleyItem).parent_id;
+      return artist === undefined ? undefined : String(artist);
+    },
+    async (artistId) => (await getItem(config.baseUrl, token, Number(artistId))).summary || undefined,
+  );
+  return results;
+}
+
 export const pleyAdapter: SourceAdapter = {
   kind: "pley",
   capabilities: {
@@ -245,7 +405,10 @@ export const pleyAdapter: SourceAdapter = {
 
   async releaseCredentials(config: SourceConnectionConfig): Promise<void> {
     try {
-      await signOut(config.baseUrl, (await connect(config)).token);
+      const credentials = config.credentials;
+      await verifyServer(config.baseUrl, proofOf(credentials), { fresh: isGrant(credentials) });
+      if (isGrant(credentials)) await revokeGrant(config.baseUrl, grantOf(newest(credentials)));
+      else await signOut(config.baseUrl, credentials.token!);
     } catch {
       // Out of reach, or not the same server any more: the session ends on
       // its own after 90 days unused.
@@ -254,8 +417,8 @@ export const pleyAdapter: SourceAdapter = {
 
   async testConnection(config: SourceConnectionConfig): Promise<ConnectionTestResult> {
     try {
-      const session = await connect(config);
-      const [server, me] = await Promise.all([getServer(config.baseUrl), getMe(config.baseUrl, session.token)]);
+      const me = await withToken(config, (token) => getMe(config.baseUrl, token));
+      const server = await getServer(config.baseUrl);
       return {
         ok: true,
         message: `Signed in as ${me.username}`,
@@ -267,12 +430,11 @@ export const pleyAdapter: SourceAdapter = {
   },
 
   async getServerId(config: SourceConnectionConfig): Promise<string | undefined> {
-    return sessionOf(config).serverId;
+    return proofOf(config.credentials).serverId;
   },
 
   async listLibraries(config: SourceConnectionConfig): Promise<SourceLibrary[]> {
-    const { token } = await connect(config);
-    const libraries = await getLibraries(config.baseUrl, token);
+    const libraries = await withToken(config, (token) => getLibraries(config.baseUrl, token));
     return libraries
       .filter((library) => library.kind in KIND_OF_LIBRARY)
       .map((library) => ({ id: String(library.id), name: library.name, kind: KIND_OF_LIBRARY[library.kind] }));
@@ -281,68 +443,27 @@ export const pleyAdapter: SourceAdapter = {
   // Pley accounts have no email address, so each needs one typed in when
   // importing. Household profiles without a password (a child's) are left
   // in: whoever imports picks who to add.
+  // Pley lets only its own apps list accounts, so an OAuth sign-in can't.
   async listUsers(config: SourceConnectionConfig): Promise<SourceUser[]> {
-    const { token } = await connect(config);
-    const users = await getUsers(config.baseUrl, token);
+    if (isGrant(config.credentials)) {
+      throw new Error("Pley doesn't let other publishers' apps list its users. To import them, sign this source in with an administrator's username and password.");
+    }
+    const users = await withToken(config, (token) => getUsers(config.baseUrl, token));
     return users.filter((user) => !user.disabled).map((user) => ({ externalId: String(user.id), username: user.username }));
   },
 
   async fetchRecentItems(config: SourceConnectionConfig, params: FetchRecentItemsParams): Promise<NewItem[]> {
-    const { token } = await connect(config);
-    const wanted = params.mediaKinds ? new Set(params.mediaKinds) : undefined;
-    const chosen = params.libraryIds && params.libraryIds.length > 0 ? new Set(params.libraryIds) : undefined;
-    const libraries = (await getLibraries(config.baseUrl, token)).filter((library) => {
-      const kind = KIND_OF_LIBRARY[library.kind];
-      return kind && (!wanted || wanted.has(kind)) && (!chosen || chosen.has(String(library.id)));
-    });
-
-    const results: NewItem[] = [];
-    const shows = new Map<number, PleyItem>();
-    for (const library of libraries) {
-      const kind = KIND_OF_LIBRARY[library.kind];
-      const items =
-        kind === "tv_episode"
-          ? await newEpisodesOfLibrary(config, token, library, params, shows)
-          : await newestOfLibrary(config, token, library, kind, params);
-      results.push(...items);
-    }
-
-    // A show's IDs match an episode more reliably than its own (#392):
-    // looked up only for a newsletter that lists items once across
-    // servers. Movies' IDs aren't: Pley gives them only in a movie's
-    // details, and asking for those starts it reading the video ahead.
-    if (params.outsideIds && shows.size > 0) {
-      const ids = await showOutsideIds(config.baseUrl, token, [...shows.keys()]);
-      for (const item of results) {
-        const raw = item.raw as PleyItem;
-        const show = item.kind === "tv_episode" && raw.grandparent_id !== undefined ? ids.get(raw.grandparent_id) : undefined;
-        if (show) item.show = { outsideIds: show, season: raw.parent_index, episode: raw.index };
-      }
-    }
-
-    // Newest first across libraries, so a section showing the first few
-    // doesn't favour the first library read.
-    if (libraries.length > 1) results.sort((a, b) => b.addedAt.getTime() - a.addedAt.getTime());
-    // An album with no description of its own gets its artist's (#476).
-    await fillAlbumOverviews(
-      results,
-      (item) => {
-        const artist = (item.raw as PleyItem).parent_id;
-        return artist === undefined ? undefined : String(artist);
-      },
-      async (artistId) => (await getItem(config.baseUrl, token, Number(artistId))).summary || undefined,
-    );
-    return results;
+    return withToken(config, (token) => fetchRecent(config, token, params));
   },
 
   async fetchImageBytes(config: SourceConnectionConfig, item: NewItem): Promise<FetchedImage | null> {
     if (!item.posterUrl) return null;
-    let session: PleySession;
+    let token: string;
     try {
-      session = await connect(config);
+      token = await bearer(config);
     } catch {
       return null;
     }
-    return fetchImage(config.baseUrl, session.token, item.posterUrl);
+    return fetchImage(config.baseUrl, token, item.posterUrl);
   },
 };

@@ -12,6 +12,7 @@ import { type Db, sourceConnections } from "@latestarr/db";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import { credentialSaver } from "../../pipeline/source-credentials.js";
 import { getEncryptionKey } from "../../secrets.js";
 import { changedFields } from "../log-fields.js";
 import { requireAuth } from "../require-auth.js";
@@ -40,8 +41,13 @@ function decryptCredentials(row: SelectedSourceConnection): Record<string, strin
   ) as Record<string, string>;
 }
 
-function configOf(row: SelectedSourceConnection): SourceConnectionConfig {
-  return { baseUrl: row.baseUrl, publicUrl: row.publicUrl ?? undefined, credentials: decryptCredentials(row) };
+function configOf(db: Db, row: SelectedSourceConnection): SourceConnectionConfig {
+  return {
+    baseUrl: row.baseUrl,
+    publicUrl: row.publicUrl ?? undefined,
+    credentials: decryptCredentials(row),
+    saveCredentials: credentialSaver(db, row.id),
+  };
 }
 
 // What to store for credentials that were typed: as typed, or what the
@@ -75,7 +81,7 @@ async function releaseCredentials(adapter: SourceAdapter | undefined, row: Selec
   if (!adapter?.releaseCredentials) return;
   let config: SourceConnectionConfig;
   try {
-    config = configOf(row);
+    config = { baseUrl: row.baseUrl, credentials: decryptCredentials(row) };
   } catch {
     return;
   }
@@ -266,7 +272,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(400).send({ error: `Unknown source kind: ${row.kind}` });
       }
 
-      const result = await adapter.testConnection(configOf(row));
+      const result = await adapter.testConnection(configOf(db, row));
 
       await db
         .update(sourceConnections)
@@ -303,7 +309,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(400).send({ error: `Unknown source kind: ${row.kind}` });
       }
 
-      const libraries = await adapter.listLibraries(configOf(row));
+      const libraries = await adapter.listLibraries(configOf(db, row));
 
       return reply.send({ libraries });
     });
@@ -330,7 +336,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(404).send({ error: `${row.kind} sources don't support listing users` });
       }
 
-      const users = await adapter.listUsers(configOf(row));
+      const users = await adapter.listUsers(configOf(db, row));
 
       return reply.send({ users });
     });

@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   IMAGE_REQUEST_TIMEOUT_MS,
   readBytesCapped,
@@ -252,14 +252,20 @@ export function clearProofs(): void {
  * the token goes there: an address can later lead to another device (the
  * router hands it out again). The server answers a random challenge with
  * an HMAC under a key only it and this sign-in share. A session from a Pley
- * older than these proofs has no key, and isn't checked.
+ * older than these proofs has no key, and isn't checked. `fresh` asks again
+ * even within the half hour.
  */
-export async function verifyServer(baseUrl: string, session: PleySession): Promise<void> {
+export async function verifyServer(
+  baseUrl: string,
+  session: Pick<PleySession, "serverId" | "proofId" | "proofKey">,
+  options: { fresh?: boolean } = {},
+): Promise<void> {
   if (!session.proofId || !session.proofKey) return;
   const address = proofAddress(baseUrl);
   const cacheKey = `${address}\n${session.serverId}\n${session.proofId}`;
   const proven = provenAt.get(cacheKey);
-  if (proven !== undefined && Date.now() - proven < PROOF_LIFETIME_MS) return;
+  // A refresh token and a sign-out wait for a proof made just then.
+  if (!options.fresh && proven !== undefined && Date.now() - proven < PROOF_LIFETIME_MS) return;
 
   const challenge = randomBytes(32).toString("base64url");
   let server: PleyServer;
@@ -370,4 +376,149 @@ export async function fetchImage(
   } catch {
     return null;
   }
+}
+
+// ---- Sign-in through Pley's own page (OAuth 2.1), the second way in ----
+//
+// Each LatestArr is its own app to Pley: its client ID is the https address
+// of a small JSON description it serves itself, and Pley sends the browser
+// back to it. Pley reads that description only over https on port 443 from
+// a public address, and only once an administrator turns on "Apps by other
+// publishers", so this suits an install with a public address; the
+// username-and-password sign-in works everywhere else. The token opens only
+// what the `library` scope allows.
+
+export const OAUTH_SCOPE = "library";
+
+/** What an OAuth sign-in keeps: a one-hour access token, the refresh token
+ *  that replaces it (each works once), and the server's proof key. */
+export interface PleyGrant {
+  accessToken: string;
+  refreshToken: string;
+  /** When the access token stops working, in ms since 1970. */
+  expiresAt: number;
+  clientId: string;
+  serverId: string;
+  proofId?: string;
+  proofKey?: string;
+}
+
+interface TokenAnswer {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  server_id?: string;
+  proof_id?: string;
+  proof_key?: string;
+  error?: string;
+  error_description?: string;
+}
+
+export interface PleyAuthorizationServer {
+  issuer: string;
+  authorization_endpoint: string;
+  client_id_metadata_document_supported?: boolean;
+}
+
+/** Pley's sign-in addresses (RFC 8414), as seen at baseUrl. */
+export async function getAuthorizationServer(baseUrl: string): Promise<PleyAuthorizationServer> {
+  const response = await fetch(buildUrl(baseUrl, "/.well-known/oauth-authorization-server"), {
+    headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  });
+  if (response.status === 404) throw new Error("This Pley server is too old to sign in apps through its own page. Use a username and password instead.");
+  if (!response.ok) throw new Error(`Pley answered HTTP ${response.status}`);
+  return (await response.json()) as PleyAuthorizationServer;
+}
+
+/** A PKCE verifier and its S256 challenge (RFC 7636). */
+export function pkcePair(): { verifier: string; challenge: string } {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+}
+
+function grantFrom(answer: TokenAnswer, clientId: string, previous?: PleyGrant): PleyGrant {
+  if (!answer.access_token || !answer.refresh_token) {
+    throw new Error("Pley gave LatestArr no refresh token, so the sign-in couldn't last past an hour");
+  }
+  const serverId = answer.server_id ?? previous?.serverId;
+  if (!serverId) throw new Error("Pley's token answer didn't say which server it is");
+  // The first proof key a sign-in gets is kept; a later one never replaces it.
+  const proofId = previous?.proofId ?? answer.proof_id;
+  const proofKey = previous?.proofKey ?? answer.proof_key;
+  return {
+    accessToken: answer.access_token,
+    refreshToken: answer.refresh_token,
+    expiresAt: Date.now() + (answer.expires_in ?? 3600) * 1000,
+    clientId,
+    serverId,
+    ...(proofId && proofKey && { proofId, proofKey }),
+  };
+}
+
+async function tokenRequest(baseUrl: string, form: Record<string, string>): Promise<{ status: number; answer: TokenAnswer }> {
+  const response = await fetch(buildUrl(baseUrl, "/api/oauth/token"), {
+    method: "POST",
+    headers: { Accept: "application/json", "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(form).toString(),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  });
+  let answer: TokenAnswer = {};
+  try {
+    answer = (await response.json()) as TokenAnswer;
+  } catch {
+    // Answered below by status.
+  }
+  return { status: response.status, answer };
+}
+
+/** Exchanges the code Pley sent the browser back with (within 60 seconds). */
+export async function exchangeCode(
+  baseUrl: string,
+  input: { code: string; verifier: string; clientId: string; redirectUri: string },
+): Promise<PleyGrant> {
+  const { status, answer } = await tokenRequest(baseUrl, {
+    grant_type: "authorization_code",
+    code: input.code,
+    client_id: input.clientId,
+    code_verifier: input.verifier,
+    redirect_uri: input.redirectUri,
+  });
+  if (status >= 400 || answer.error) {
+    throw new SignInError(`Pley didn't finish the sign-in: ${answer.error_description ?? answer.error ?? `HTTP ${status}`}`);
+  }
+  return grantFrom(answer, input.clientId);
+}
+
+export const GRANT_ENDED_MESSAGE =
+  "Pley ended LatestArr's sign-in (signed out in Pley, a new password, 90 days unused, or a year since it was allowed). Edit the source and sign in again.";
+
+/**
+ * Trades the refresh token for new tokens. Each refresh token works once:
+ * one used twice ends the sign-in, so callers refresh one at a time.
+ */
+export async function refreshGrant(baseUrl: string, grant: PleyGrant): Promise<PleyGrant> {
+  const { status, answer } = await tokenRequest(baseUrl, {
+    grant_type: "refresh_token",
+    refresh_token: grant.refreshToken,
+    client_id: grant.clientId,
+  });
+  if (answer.error === "invalid_grant" || answer.error === "unauthorized_client") throw new Error(GRANT_ENDED_MESSAGE);
+  if (status >= 400 || answer.error) {
+    throw new Error(`Pley didn't renew LatestArr's sign-in: ${answer.error_description ?? answer.error ?? `HTTP ${status}`}`);
+  }
+  return grantFrom(answer, grant.clientId, grant);
+}
+
+/** Signs the app out (RFC 7009). Best-effort: never rejects. */
+export async function revokeGrant(baseUrl: string, grant: Pick<PleyGrant, "refreshToken" | "clientId">): Promise<void> {
+  await fetch(buildUrl(baseUrl, "/api/oauth/revoke"), {
+    method: "POST",
+    headers: { "User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: grant.refreshToken, client_id: grant.clientId }).toString(),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  }).catch(() => undefined);
 }
