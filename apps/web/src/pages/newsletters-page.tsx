@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Check, Eye, Loader2, Pencil, Plus, RefreshCw, Send, TriangleAlert, X } from "lucide-react";
 
@@ -217,17 +217,86 @@ function SenderFields({
   );
 }
 
+// A ticked list of sources or groups for the Add dialog (#512).
+function PickList<T extends { id: string; name: string }>({
+  idPrefix,
+  legend,
+  items,
+  ticked,
+  onToggle,
+  icon,
+  empty,
+  disabled,
+}: {
+  idPrefix: string;
+  legend: string;
+  items: T[];
+  ticked: Set<string>;
+  onToggle: (id: string) => void;
+  icon?: (item: T) => ReactNode;
+  empty: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-sm font-medium">{legend}</legend>
+      {items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md border border-border p-1.5">
+          {items.map((item) => {
+            const id = `${idPrefix}-${item.id}`;
+            return (
+              <li key={item.id} className="flex items-center gap-2 rounded px-1.5 py-1">
+                <input
+                  type="checkbox"
+                  id={id}
+                  checked={ticked.has(item.id)}
+                  onChange={() => onToggle(item.id)}
+                  disabled={disabled}
+                  className="size-4 shrink-0 accent-primary disabled:opacity-50"
+                />
+                {icon ? icon(item) : null}
+                <label htmlFor={id} className="min-w-0 flex-1 truncate text-sm">
+                  {item.name}
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
+function toggled(set: Set<string>, id: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
 function AddNewsletterDialog({
   smtpProfiles,
   templates,
+  sources,
+  groups,
   onCreated,
 }: {
   smtpProfiles: SmtpProfile[];
   templates: Template[];
-  onCreated: (newsletter: Newsletter) => void;
+  sources: SourceConnection[];
+  groups: RecipientGroup[];
+  /** linked: whether any source or group was connected after creating it. */
+  onCreated: (newsletter: Newsletter, linked: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  // Every source and the first group start ticked (#512): most servers
+  // have one or two sources and one "Everyone" group, so the common case
+  // is a newsletter that is ready to send straight from this dialog.
+  const [sourceIds, setSourceIds] = useState<Set<string>>(() => new Set(sources.map((s) => s.id)));
+  const [groupIds, setGroupIds] = useState<Set<string>>(() => new Set(groups.slice(0, 1).map((g) => g.id)));
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>("simple");
   const [simpleSchedule, setSimpleSchedule] = useState<SimpleSchedule>(DEFAULT_SIMPLE_SCHEDULE);
   const [advancedCron, setAdvancedCron] = useState(simpleScheduleToCron(DEFAULT_SIMPLE_SCHEDULE));
@@ -249,6 +318,8 @@ function AddNewsletterDialog({
   // choice to make for the user.
   function reset() {
     setName("");
+    setSourceIds(new Set(sources.map((s) => s.id)));
+    setGroupIds(new Set(groups.slice(0, 1).map((g) => g.id)));
     setScheduleMode("simple");
     setSimpleSchedule(DEFAULT_SIMPLE_SCHEDULE);
     setAdvancedCron(simpleScheduleToCron(DEFAULT_SIMPLE_SCHEDULE));
@@ -291,10 +362,30 @@ function AddNewsletterDialog({
           senderIdentity: senderIdentityFor(fromName, fromEmail, replyTo),
         }),
       });
-      onCreated(newsletter);
+      // Connect what was ticked. The newsletter exists either way, so a
+      // link that fails is reported, not treated as a failed add.
+      const links = [
+        ...sources
+          .filter((s) => sourceIds.has(s.id))
+          .map((s) => ({ name: s.name, link: () => addNewsletterSource(newsletter.id, s.id) })),
+        ...groups
+          .filter((g) => groupIds.has(g.id))
+          .map((g) => ({ name: g.name, link: () => addNewsletterGroup(newsletter.id, g.id) })),
+      ];
+      const results = await Promise.allSettled(links.map(({ link }) => link()));
+      const failed = links.filter((_, i) => results[i]!.status === "rejected").map(({ name }) => name);
+      onCreated(newsletter, links.length > failed.length);
       setOpen(false);
       reset();
-      toast({ variant: "success", title: "Newsletter added", description: newsletter.name });
+      if (failed.length > 0) {
+        toast({
+          variant: "destructive",
+          title: "Newsletter added, but not everything was connected",
+          description: `Couldn't connect ${failed.join(", ")}. Open ${newsletter.name} to try again.`,
+        });
+      } else {
+        toast({ variant: "success", title: "Newsletter added", description: newsletter.name });
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {
@@ -316,51 +407,86 @@ function AddNewsletterDialog({
           Add newsletter
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      {/* The middle scrolls and the button stays in view (#512), so a long
+          form on a phone never hides "Add newsletter" below the fold. */}
+      <DialogContent className="flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>Add a newsletter</DialogTitle>
-          <DialogDescription>Connect sources and recipient groups after creating it.</DialogDescription>
+          <DialogDescription>You can change any of this after adding it.</DialogDescription>
         </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={handleSubmit} noValidate>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="newsletter-name">Name</Label>
-            <Input
-              id="newsletter-name"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={submitting}
-            />
-          </div>
-          <div className="rounded-md border border-border p-3">
-            <ScheduleField
-              idPrefix="newsletter"
-              mode={scheduleMode}
-              onModeChange={setScheduleMode}
-              simple={simpleSchedule}
-              onSimpleChange={setSimpleSchedule}
-              scheduleCron={advancedCron}
-              onScheduleCronChange={setAdvancedCron}
-              timezone={timezone}
-              onTimezoneChange={setTimezone}
-              disabled={submitting}
-            />
-          </div>
-          <div className="flex flex-col gap-3 rounded-md border border-border p-3">
-            <SubsectionHeading>Delivery</SubsectionHeading>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="newsletter-lookback">Lookback (days)</Label>
-                <Input
-                  id="newsletter-lookback"
-                  type="number"
-                  min={1}
-                  required
-                  value={lookbackDays}
-                  onChange={(e) => setLookbackDays(e.target.value)}
-                  disabled={submitting}
-                />
-              </div>
+        <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={handleSubmit} noValidate>
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-1">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="newsletter-name">Name</Label>
+              <Input
+                id="newsletter-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={submitting}
+              />
+            </div>
+            <div className="flex flex-col gap-3 rounded-md border border-border p-3">
+              <PickList
+                idPrefix="newsletter-source"
+                legend="Sources"
+                items={sources}
+                ticked={sourceIds}
+                onToggle={(id) => setSourceIds((prev) => toggled(prev, id))}
+                icon={(source) => <SourceLogo kind={source.kind} className="size-4 shrink-0" />}
+                empty={
+                  <>
+                    No sources yet.{" "}
+                    <Link to="/sources" className="underline underline-offset-2">
+                      Add one
+                    </Link>
+                    , then connect it here or from the newsletter.
+                  </>
+                }
+                disabled={submitting}
+              />
+              <LookbackField
+                id="newsletter-lookback"
+                value={lookbackDays}
+                onChange={setLookbackDays}
+                disabled={submitting}
+              />
+            </div>
+            <div className="rounded-md border border-border p-3">
+              <PickList
+                idPrefix="newsletter-group"
+                legend="Send to"
+                items={groups}
+                ticked={groupIds}
+                onToggle={(id) => setGroupIds((prev) => toggled(prev, id))}
+                empty={
+                  <>
+                    No recipient groups yet.{" "}
+                    <Link to="/recipients" className="underline underline-offset-2">
+                      Add one
+                    </Link>
+                    , then connect it here or from the newsletter.
+                  </>
+                }
+                disabled={submitting}
+              />
+            </div>
+            <div className="rounded-md border border-border p-3">
+              <ScheduleField
+                idPrefix="newsletter"
+                mode={scheduleMode}
+                onModeChange={setScheduleMode}
+                simple={simpleSchedule}
+                onSimpleChange={setSimpleSchedule}
+                scheduleCron={advancedCron}
+                onScheduleCronChange={setAdvancedCron}
+                timezone={timezone}
+                onTimezoneChange={setTimezone}
+                disabled={submitting}
+              />
+            </div>
+            <div className="flex flex-col gap-3 rounded-md border border-border p-3">
+              <SubsectionHeading>Delivery</SubsectionHeading>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="newsletter-smtp">Email server</Label>
                 <Select
@@ -377,45 +503,46 @@ function AddNewsletterDialog({
                   ))}
                 </Select>
               </div>
-            </div>
-            <SenderFields
-              idPrefix="newsletter"
-              fromName={fromName}
-              onFromNameChange={setFromName}
-              fromEmail={fromEmail}
-              onFromEmailChange={setFromEmail}
-              replyTo={replyTo}
-              onReplyToChange={setReplyTo}
-              profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}
-              disabled={submitting}
-            />
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="newsletter-template">Design</Label>
-              <Select
-                id="newsletter-template"
-                value={templateId}
-                onChange={(e) => setTemplateId(e.target.value)}
+              <SenderFields
+                idPrefix="newsletter"
+                fromName={fromName}
+                onFromNameChange={setFromName}
+                fromEmail={fromEmail}
+                onFromEmailChange={setFromEmail}
+                replyTo={replyTo}
+                onReplyToChange={setReplyTo}
+                profile={smtpProfiles.find((profile) => profile.id === smtpProfileId)}
                 disabled={submitting}
-              >
-                <option value="">Default</option>
-                {templates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </Select>
+              />
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="newsletter-template">Design</Label>
+                <Select
+                  id="newsletter-template"
+                  value={templateId}
+                  onChange={(e) => setTemplateId(e.target.value)}
+                  disabled={submitting}
+                >
+                  <option value="">Default</option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             </div>
+            <SubjectField
+              id="newsletter-subject"
+              value={subjectTemplate}
+              onChange={setSubjectTemplate}
+              disabled={submitting}
+              newsletterName={name}
+              timeZone={timezone}
+              lookbackDays={Number(lookbackDays)}
+              dateOrder={templates.find((t) => t.id === templateId)?.settings?.wording?.dateOrder}
+            />
+
           </div>
-          <SubjectField
-            id="newsletter-subject"
-            value={subjectTemplate}
-            onChange={setSubjectTemplate}
-            disabled={submitting}
-            newsletterName={name}
-            timeZone={timezone}
-            lookbackDays={Number(lookbackDays)}
-            dateOrder={templates.find((t) => t.id === templateId)?.settings?.wording?.dateOrder}
-          />
 
           {error ? (
             <p role="alert" className="text-sm text-destructive">
@@ -806,6 +933,54 @@ function lookbackProblem(value: string): string | null {
   return null;
 }
 
+// How far back a send looks, read as a sentence instead of "Lookback
+// (days)" (#512): "Include items added in the last [7] days".
+function LookbackField({
+  id,
+  value,
+  onChange,
+  disabled,
+  error,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  error?: string | null;
+}) {
+  const describedBy = [`${id}-unit`, error ? `${id}-error` : null].filter(Boolean).join(" ");
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <Label htmlFor={id}>Include items added in the last</Label>
+        <span className="flex items-center gap-2">
+          <Input
+            id={id}
+            type="number"
+            min={1}
+            step={1}
+            required
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={disabled}
+            className="w-20"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
+          />
+          <span id={`${id}-unit`} className="text-sm">
+            days
+          </span>
+        </span>
+      </div>
+      {error ? (
+        <p id={`${id}-error`} className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 type SaveState = { status: "idle" | "saving" | "saved" } | { status: "error"; message: string };
 
 // Every field in the Content panel saves on its own and reports it the same
@@ -1025,27 +1200,14 @@ function NewsletterDetailsForm({
         />
         <div role="group" aria-labelledby={`${idPrefix}-delivery-heading`} className="flex flex-col gap-3 border-t border-border pt-3">
           <SubsectionHeading id={`${idPrefix}-delivery-heading`}>Delivery</SubsectionHeading>
+          <LookbackField
+            id={`${idPrefix}-lookback`}
+            value={lookbackDays}
+            onChange={setLookbackDays}
+            disabled={submitting}
+            error={lookbackError}
+          />
           <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${idPrefix}-lookback`}>Lookback (days)</Label>
-              <Input
-                id={`${idPrefix}-lookback`}
-                type="number"
-                min={1}
-                step={1}
-                required
-                value={lookbackDays}
-                onChange={(e) => setLookbackDays(e.target.value)}
-                disabled={submitting}
-                aria-invalid={lookbackError ? true : undefined}
-                aria-describedby={lookbackError ? `${idPrefix}-lookback-error` : undefined}
-              />
-              {lookbackError ? (
-                <p id={`${idPrefix}-lookback-error`} className="text-xs text-destructive">
-                  {lookbackError}
-                </p>
-              ) : null}
-            </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${idPrefix}-smtp`}>Email server</Label>
               <Select
@@ -1701,7 +1863,13 @@ export function NewslettersPage() {
             <AddNewsletterDialog
               smtpProfiles={smtpProfiles}
               templates={allTemplates}
-              onCreated={(newsletter) => setNewsletters((prev) => [...(prev ?? []), newsletter])}
+              sources={allSources}
+              groups={allGroups}
+              onCreated={(newsletter, linked) => {
+                setNewsletters((prev) => [...(prev ?? []), newsletter]);
+                // Its status line was worked out before anything was connected.
+                if (linked) refreshSummaries();
+              }}
             />
           ) : null
         }

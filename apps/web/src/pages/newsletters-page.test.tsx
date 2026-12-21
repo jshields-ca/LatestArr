@@ -297,6 +297,93 @@ describe("NewslettersPage", () => {
     150000,
   );
 
+  // #512: the dialog picks sources and groups itself, with every source
+  // and the first group ticked, and connects them once the newsletter exists.
+  it(
+    "connects the ticked sources and groups when adding a newsletter",
+    async () => {
+      const user = userEvent.setup();
+      const jellyfin = { ...tautulliSource, id: "src2", name: "Jellyfin", kind: "jellyfin" };
+      const family = { ...everyoneGroup, id: "g2", name: "Family" };
+      const routes: Record<string, unknown> = baseRoutes({
+        "/api/sources": jsonResponse(200, { sources: [tautulliSource, jellyfin] }),
+        "/api/recipient-groups": jsonResponse(200, { groups: [everyoneGroup, family] }),
+      });
+      mockRoutes(routes);
+      render(
+        <MemoryRouter>
+          <NewslettersPage />
+          <Toaster />
+        </MemoryRouter>,
+      );
+      await screen.findByText("No newsletters yet");
+
+      await user.click(screen.getByRole("button", { name: "Add newsletter" }));
+      const dialog = await screen.findByRole("dialog");
+      const sources = within(dialog).getByRole("group", { name: "Sources" });
+      const sendTo = within(dialog).getByRole("group", { name: "Send to" });
+      expect(within(sources).getByLabelText("Home Tautulli")).toBeChecked();
+      expect(within(sources).getByLabelText("Jellyfin")).toBeChecked();
+      expect(within(sendTo).getByLabelText("Everyone")).toBeChecked();
+      expect(within(sendTo).getByLabelText("Family")).not.toBeChecked();
+      expect(within(dialog).getByLabelText("Include items added in the last")).toHaveValue(7);
+
+      await user.click(within(sources).getByLabelText("Jellyfin"));
+      await user.type(within(dialog).getByLabelText("Name"), "Weekly digest");
+
+      routes["/api/newsletters"] = jsonResponse(200, { newsletters: [weeklyDigest] });
+      routes["/api/newsletters/n1/sources"] = jsonResponse(201, {});
+      routes["/api/newsletters/n1/recipient-groups"] = jsonResponse(201, {});
+      fetchMock.mockResolvedValueOnce(jsonResponse(201, { newsletter: weeklyDigest }));
+      await user.click(within(dialog).getByRole("button", { name: "Add newsletter" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      const posts = fetchMock.mock.calls
+        .filter(([, init]) => (init as RequestInit | undefined)?.method === "POST")
+        .map(([url, init]) => [url, JSON.parse((init as RequestInit).body as string)]);
+      expect(posts).toEqual([
+        ["/api/newsletters", expect.objectContaining({ name: "Weekly digest" })],
+        ["/api/newsletters/n1/sources", { sourceConnectionId: "src1" }],
+        ["/api/newsletters/n1/recipient-groups", { groupId: "g1" }],
+      ]);
+      expect((await screen.findAllByText("Newsletter added")).length).toBeGreaterThan(0);
+    },
+    60000,
+  );
+
+  it(
+    "says which links failed when the newsletter was added but a source wasn't connected",
+    async () => {
+      const user = userEvent.setup();
+      const routes: Record<string, unknown> = baseRoutes({
+        "/api/sources": jsonResponse(200, { sources: [tautulliSource] }),
+      });
+      mockRoutes(routes);
+      render(
+        <MemoryRouter>
+          <NewslettersPage />
+          <Toaster />
+        </MemoryRouter>,
+      );
+      await screen.findByText("No newsletters yet");
+
+      await user.click(screen.getByRole("button", { name: "Add newsletter" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(/No recipient groups yet/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText("Name"), "Weekly digest");
+
+      routes["/api/newsletters/n1/sources"] = jsonResponse(409, { error: "Conflict" });
+      fetchMock.mockResolvedValueOnce(jsonResponse(201, { newsletter: weeklyDigest }));
+      await user.click(within(dialog).getByRole("button", { name: "Add newsletter" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      expect(await screen.findByText("Newsletter added, but not everything was connected")).toBeInTheDocument();
+      expect(screen.getByText("Couldn't connect Home Tautulli. Open Weekly digest to try again.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false })).toBeInTheDocument();
+    },
+    60000,
+  );
+
   it("defaults the Add newsletter dialog's timezone to the browser's detected zone", async () => {
     const user = userEvent.setup();
     const dtfSpy = vi
@@ -1147,7 +1234,7 @@ describe("NewslettersPage", () => {
     // The editor's sections are named groups, and the half that saves by
     // itself says so (#332).
     expect(within(screen.getByRole("group", { name: "Schedule" })).getByLabelText("Repeats")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Delivery" })).getByLabelText("Lookback (days)")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Delivery" })).getByLabelText("Include items added in the last")).toBeInTheDocument();
     expect(await screen.findByRole("group", { name: "Content" })).toHaveTextContent("Changes here save as you make them.");
   });
 
