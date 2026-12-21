@@ -264,7 +264,9 @@ function usePleyOAuth(active: boolean): PleyOAuthState | null {
 }
 
 // The browser leaves LatestArr for Pley's page, and comes back to Sources.
+// Only ever to a web address, whatever the server answered.
 function goToPley(url: string) {
+  if (!/^https?:\/\//i.test(url)) throw new Error("LatestArr was given an address for Pley's page that isn't a web address.");
   window.location.assign(url);
 }
 

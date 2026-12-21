@@ -22,15 +22,15 @@ function json(body: unknown, status = 200) {
 }
 
 // A Pley that allows apps by other publishers (or not), and answers a code.
-function pley(options: { thirdParty?: boolean; tokenError?: string } = {}) {
+function pley(options: { thirdParty?: boolean; tokenError?: string; issuer?: string; authorizationEndpoint?: string } = {}) {
   const calls: { path: string; body?: string; auth?: string }[] = [];
   mockFetch.mockImplementation(async (input: URL | string, init: RequestInit = {}) => {
     const url = new URL(String(input));
     calls.push({ path: url.pathname, body: init.body ? String(init.body) : undefined, auth: (init.headers as Record<string, string>)?.Authorization });
     if (url.pathname === "/.well-known/oauth-authorization-server") {
       return json({
-        issuer: "http://pley.lan:7539",
-        authorization_endpoint: "http://pley.lan:7539/oauth/authorize",
+        issuer: options.issuer ?? "http://pley.lan:7539",
+        authorization_endpoint: options.authorizationEndpoint ?? "http://pley.lan:7539/oauth/authorize",
         client_id_metadata_document_supported: options.thirdParty ?? true,
       });
     }
@@ -181,6 +181,38 @@ describe("Pley's page sign-in (#526)", () => {
     const response = await authorize({ name: "Home Pley", baseUrl: "http://pley.lan:7539" }, "192.168.1.5:3000");
     expect(response.statusCode).toBe(409);
     expect(response.json().error).toContain(`Open LatestArr at https://${HOST}`);
+  });
+
+  it("sends the browser only to the address the admin typed, whatever Pley's answer names", async () => {
+    // Without a Public URL, Pley's page is on the Base URL.
+    pley();
+    const plain = new URL((await authorize({ name: "P", baseUrl: "http://pley.lan:7539" })).json().url as string);
+    expect(plain.origin + plain.pathname).toBe("http://pley.lan:7539/oauth/authorize");
+
+    // A path that looks like another host stays a path.
+    pley({ authorizationEndpoint: "http://pley.lan:7539//evil.example/oauth/authorize" });
+    const tricky = new URL((await authorize({ name: "P", baseUrl: "http://pley.lan:7539", publicUrl: "https://pley.example.com" })).json().url as string);
+    expect(tricky.origin).toBe("https://pley.example.com");
+
+    for (const [options, message] of [
+      [{ authorizationEndpoint: "https://evil.example/oauth/authorize" }, "another address (https://evil.example)"],
+      [{ authorizationEndpoint: "javascript:alert(1)//" }, "another address"],
+      [{ issuer: "https://evil.example" }, "says it's https://evil.example"],
+    ] as const) {
+      pley(options);
+      const refused = await authorize({ name: "P", baseUrl: "http://pley.lan:7539" });
+      expect(refused.statusCode).toBe(502);
+      expect(refused.json().error).toContain(message);
+    }
+  });
+
+  it("only takes a web address as the Base URL", async () => {
+    pley();
+    for (const baseUrl of ["file:///etc/passwd", "ftp://pley.lan/"]) {
+      const response = await authorize({ name: "P", baseUrl });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("asks for apps by other publishers to be turned on in Pley", async () => {

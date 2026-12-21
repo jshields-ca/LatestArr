@@ -122,7 +122,7 @@ function storedWatchKinds(adapter: SourceAdapter, watchKinds: readonly string[] 
 const createSourceSchema = z.object({
   name: z.string().trim().min(1, "name is required"),
   kind: z.string().trim().min(1, "kind is required"),
-  baseUrl: z.url("baseUrl must be a valid URL"),
+  baseUrl: z.url({ protocol: /^https?$/, error: "baseUrl must be an http:// or https:// address" }),
   publicUrl: publicUrlSchema,
   watchKinds: watchKindsSchema,
   credentials: z.record(z.string(), z.string()),
@@ -132,7 +132,7 @@ const createSourceSchema = z.object({
 // credentials shaped for a different adapter; delete and re-add instead.
 const updateSourceSchema = z.object({
   name: z.string().trim().min(1).optional(),
-  baseUrl: z.url("baseUrl must be a valid URL").optional(),
+  baseUrl: z.url({ protocol: /^https?$/, error: "baseUrl must be an http:// or https:// address" }).optional(),
   publicUrl: publicUrlSchema,
   watchKinds: watchKindsSchema,
   credentials: z.record(z.string(), z.string()).optional(),

@@ -130,6 +130,19 @@ describe("POST /sources", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("rejects a baseUrl that isn't an http:// or https:// address", async () => {
+    for (const baseUrl of ["file:///etc/passwd", "ftp://tautulli.local/", "data:text/plain,hi"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/sources",
+        cookies: { latestarr_session: sessionCookie },
+        payload: { name: "x", kind: "tautulli", baseUrl, credentials: {} },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toContain("http:// or https://");
+    }
+  });
+
   it("creates a source and never returns the encrypted credentials", async () => {
     const response = await app.inject({
       method: "POST",

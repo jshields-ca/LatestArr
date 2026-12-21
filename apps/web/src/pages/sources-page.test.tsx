@@ -241,6 +241,22 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       expect(JSON.parse(init.body as string)).toEqual({ name: "Home Pley", baseUrl: "http://localhost:7539" });
     });
 
+    it("never sends the browser to an address that isn't a web page", async () => {
+      const user = userEvent.setup();
+      mockLoad({ sources: [{ ...exampleSource, id: "p1", name: "Home Pley", kind: "pley" }] });
+      render(<SourcesPage />);
+      await screen.findByText("Home Pley");
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: true }));
+      await user.click(screen.getByRole("button", { name: "Edit Home Pley" }));
+      const dialog = await screen.findByRole("dialog");
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { url: "javascript:alert(1)" }));
+      await user.click(await within(dialog).findByRole("button", { name: "Sign in again on Pley's page" }));
+
+      expect(await within(dialog).findByText("Something went wrong. Please try again.")).toBeInTheDocument();
+      expect(assign).not.toHaveBeenCalled();
+    });
+
     it("signs an existing source in again on Pley's page", async () => {
       const user = userEvent.setup();
       mockLoad({ sources: [{ ...exampleSource, id: "p1", name: "Home Pley", kind: "pley" }] });

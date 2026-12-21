@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { getAdapter } from "@latestarr/adapter-core";
-import { completeOAuthSignIn, getAuthorizationServer, OAUTH_SCOPE, pkcePair } from "@latestarr/adapter-pley";
+import { authorizationUrl, completeOAuthSignIn, getAuthorizationServer, OAUTH_SCOPE, pkcePair } from "@latestarr/adapter-pley";
 import { decrypt, encrypt } from "@latestarr/crypto";
 import { type Db, sourceConnections } from "@latestarr/db";
 import { eq } from "drizzle-orm";
@@ -77,7 +77,7 @@ const authorizeSchema = z.union([
   z.object({ sourceId: z.string().min(1) }),
   z.object({
     name: z.string().trim().min(1, "name is required"),
-    baseUrl: z.url("baseUrl must be a valid URL"),
+    baseUrl: z.url({ protocol: /^https?$/, error: "baseUrl must be an http:// or https:// address" }),
     publicUrl: z.union([z.url({ protocol: /^https?$/ }), z.literal("")]).optional(),
   }),
 ]);
@@ -202,16 +202,21 @@ export function registerPleyOAuthRoutes(app: FastifyInstance, db: Db): void {
       } catch (err) {
         return reply.code(502).send({ error: `Couldn't reach Pley: ${err instanceof Error ? err.message : "Unknown error"}` });
       }
-      if (server.client_id_metadata_document_supported !== true) {
+      if (!server.thirdPartyApps) {
         return reply.code(409).send({
           error: "This Pley server doesn't allow apps by other publishers yet. Turn them on in Pley under Settings, Server, Apps, then try again.",
         });
       }
 
       // The browser signs in at Pley's public address when there is one:
-      // the Base URL may only work from LatestArr's server.
-      const endpoint = new URL(server.authorization_endpoint);
-      const authorize = draft.publicUrl ? new URL(`${endpoint.pathname}${endpoint.search}`, new URL(draft.publicUrl).origin) : endpoint;
+      // the Base URL may only work from LatestArr's server. Either way it
+      // goes to an address the admin typed, never one Pley's answer names.
+      let authorize: URL;
+      try {
+        authorize = authorizationUrl(draft.publicUrl ? new URL(draft.publicUrl).origin : server.issuer, server);
+      } catch (err) {
+        return reply.code(502).send({ error: `Couldn't reach Pley: ${err instanceof Error ? err.message : "Unknown error"}` });
+      }
       const { clientId, redirectUri } = pleyClient(available.origin);
       const { verifier, challenge } = pkcePair();
       const state = randomBytes(32).toString("base64url");

@@ -83,6 +83,10 @@ export interface PleySession {
 const USER_AGENT = "LatestArr";
 
 function buildUrl(baseUrl: string, path: string, params: Record<string, string> = {}): URL {
+  // Only ever a web address: never file:, data: or anything else fetch reads.
+  if (!/^https?:$/.test(new URL(baseUrl).protocol)) {
+    throw new Error("Pley's Base URL has to start with http:// or https://");
+  }
   const url = new URL(`${trimTrailingSlashes(baseUrl)}${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   return url;
@@ -414,13 +418,29 @@ interface TokenAnswer {
   error_description?: string;
 }
 
-export interface PleyAuthorizationServer {
-  issuer: string;
-  authorization_endpoint: string;
-  client_id_metadata_document_supported?: boolean;
+interface AuthorizationServerAnswer {
+  issuer?: unknown;
+  authorization_endpoint?: unknown;
+  client_id_metadata_document_supported?: unknown;
 }
 
-/** Pley's sign-in addresses (RFC 8414), as seen at baseUrl. */
+/** Where Pley's consent page is, checked to be on the Base URL's own address. */
+export interface PleyAuthorizationServer {
+  /** Pley's own name for the address it was asked at: the Base URL's origin. */
+  issuer: string;
+  /** The consent page's path and query, on that address. */
+  authorizationPath: string;
+  /** Whether Pley's administrator allows apps by other publishers. */
+  thirdPartyApps: boolean;
+}
+
+/**
+ * Pley's sign-in addresses (RFC 8414), as seen at baseUrl. Pley answers for
+ * the address it was asked at, so its issuer has to be the Base URL's own
+ * origin, and its consent page has to be on that origin too. Only the
+ * page's path is kept: the browser is never sent to an address Pley names,
+ * only to the Base URL's (or the source's Public URL's) own.
+ */
 export async function getAuthorizationServer(baseUrl: string): Promise<PleyAuthorizationServer> {
   const response = await fetch(buildUrl(baseUrl, "/.well-known/oauth-authorization-server"), {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
@@ -429,7 +449,45 @@ export async function getAuthorizationServer(baseUrl: string): Promise<PleyAutho
   });
   if (response.status === 404) throw new Error("This Pley server is too old to sign in apps through its own page. Use a username and password instead.");
   if (!response.ok) throw new Error(`Pley answered HTTP ${response.status}`);
-  return (await response.json()) as PleyAuthorizationServer;
+  const answer = (await response.json()) as AuthorizationServerAnswer;
+
+  const origin = new URL(baseUrl).origin;
+  const issuer = typeof answer.issuer === "string" ? answer.issuer.replace(/\/+$/, "") : "";
+  if (issuer !== origin) {
+    throw new Error(
+      issuer
+        ? `The server at ${origin} says it's ${issuer}. Use the address Pley answers at as the Base URL.`
+        : `The server at ${origin} didn't say where Pley's sign-in page is. Check that the Base URL is Pley's address.`,
+    );
+  }
+  let endpoint: URL;
+  try {
+    endpoint = new URL(String(answer.authorization_endpoint));
+  } catch {
+    throw new Error("Pley didn't say where its sign-in page is");
+  }
+  if (endpoint.origin !== origin) {
+    throw new Error(`Pley put its sign-in page on another address (${endpoint.origin}), so LatestArr won't send you there`);
+  }
+  return {
+    issuer,
+    authorizationPath: `${endpoint.pathname}${endpoint.search}`,
+    thirdPartyApps: answer.client_id_metadata_document_supported === true,
+  };
+}
+
+/**
+ * The consent page's address on origin. Built by setting the path on that
+ * origin, so a path like `//elsewhere/x` stays a path and can't name a host.
+ */
+export function authorizationUrl(origin: string, server: Pick<PleyAuthorizationServer, "authorizationPath">): URL {
+  const url = new URL(origin);
+  if (!/^https?:$/.test(url.protocol)) throw new Error("Pley's sign-in page has to be on an http:// or https:// address");
+  const page = new URL(server.authorizationPath, "http://path.invalid");
+  url.pathname = page.pathname;
+  url.search = page.search;
+  if (url.origin !== new URL(origin).origin) throw new Error("Pley's sign-in page isn't on Pley's address");
+  return url;
 }
 
 /** A PKCE verifier and its S256 challenge (RFC 7636). */
