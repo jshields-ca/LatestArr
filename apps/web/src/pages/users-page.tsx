@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { KeyRound, Loader2, Plus, UserCheck, UserX } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { ListRow, RowMoreMenu } from "@/components/list-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -165,8 +165,18 @@ function AddUserDialog({ ssoEnabled, onAdded }: { ssoEnabled: boolean; onAdded: 
   );
 }
 
-function ResetPasswordDialog({ user, onSaved }: { user: ManagedUser; onSaved: (user: ManagedUser) => void }) {
-  const [open, setOpen] = useState(false);
+// Opened from the row's More menu (#512).
+function ResetPasswordDialog({
+  user,
+  open,
+  setOpen,
+  onSaved,
+}: {
+  user: ManagedUser;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  onSaved: (user: ManagedUser) => void;
+}) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -199,12 +209,6 @@ function ResetPasswordDialog({ user, onSaved }: { user: ManagedUser; onSaved: (u
         setError(null);
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`Reset password for ${user.displayName}`}>
-          <KeyRound />
-          Reset password
-        </Button>
-      </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Reset {user.displayName}&apos;s password</DialogTitle>
@@ -246,6 +250,7 @@ export function UsersPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ssoEnabled, setSsoEnabled] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<string | null>(null);
 
   useEffect(() => {
     listUsers()
@@ -355,22 +360,30 @@ export function UsersPage() {
                           </option>
                         ))}
                       </Select>
-                      <ResetPasswordDialog user={user} onSaved={replace} />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy === user.id}
-                        onClick={() => void setActive(user, !user.isActive)}
-                        aria-label={`${user.isActive ? "Deactivate" : "Reactivate"} ${user.displayName}`}
-                      >
-                        {busy === user.id ? <Loader2 className="animate-spin" /> : user.isActive ? <UserX /> : <UserCheck />}
-                        {user.isActive ? "Deactivate" : "Reactivate"}
-                      </Button>
-                      <ConfirmDeleteButton
-                        label={`Delete ${user.displayName}`}
-                        noun="user"
-                        consequence="They'll be signed out and won't be able to sign in again."
-                        onConfirm={() => remove(user)}
+                      {busy === user.id ? <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Saving" /> : null}
+                      <RowMoreMenu
+                        name={user.displayName}
+                        actions={[
+                          { label: "Reset password", icon: KeyRound, onSelect: () => setResetting(user.id) },
+                          {
+                            label: user.isActive ? "Deactivate" : "Reactivate",
+                            icon: user.isActive ? UserX : UserCheck,
+                            disabled: busy === user.id,
+                            onSelect: () => void setActive(user, !user.isActive),
+                          },
+                        ]}
+                        remove={{
+                          label: `Delete ${user.displayName}`,
+                          noun: "user",
+                          consequence: "They'll be signed out and won't be able to sign in again.",
+                          onConfirm: () => remove(user),
+                        }}
+                      />
+                      <ResetPasswordDialog
+                        user={user}
+                        open={resetting === user.id}
+                        setOpen={(open) => setResetting(open ? user.id : null)}
+                        onSaved={replace}
                       />
                     </>
                   )

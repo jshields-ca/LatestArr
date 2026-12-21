@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Server,
+  UserPlus,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,7 +36,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/use-toast";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { ListRow, RowMoreMenu } from "@/components/list-row";
 import { ImportSourceUsersDialog, KINDS_WITH_USER_IMPORT } from "@/components/import-source-users-dialog";
 import { hasSourceLogo, SourceLogo } from "@/components/source-logo";
 import {
@@ -873,6 +874,7 @@ function SourceRow({
     testing: false,
     testResult: null,
   });
+  const [importing, setImporting] = useState(false);
 
   async function handleTest() {
     setState((s) => ({ ...s, testing: true, testResult: null }));
@@ -944,19 +946,27 @@ function SourceRow({
               {state.testing ? <Loader2 className="animate-spin" /> : null}
               Test connection
             </Button>
-            {KINDS_WITH_USER_IMPORT.has(source.kind) ? (
-              <ImportSourceUsersDialog source={source} />
-            ) : null}
-            {/* Together, so Delete never wraps onto a line of its own (#473). */}
-            <div className="flex items-center gap-2">
+            {/* Together, so More never wraps onto a line of its own (#473). */}
+            <div className="flex items-center gap-1">
               <EditSourceDialog source={source} onSaved={onChanged} />
-              <ConfirmDeleteButton
-                label={`Delete ${source.name}`}
-                noun="source"
-                consequence="Newsletters that use it will stop including its items."
-                onConfirm={handleDelete}
+              <RowMoreMenu
+                name={source.name}
+                actions={
+                  KINDS_WITH_USER_IMPORT.has(source.kind)
+                    ? [{ label: "Import users", icon: UserPlus, onSelect: () => setImporting(true) }]
+                    : []
+                }
+                remove={{
+                  label: `Delete ${source.name}`,
+                  noun: "source",
+                  consequence: "Newsletters that use it will stop including its items.",
+                  onConfirm: handleDelete,
+                }}
               />
             </div>
+            {KINDS_WITH_USER_IMPORT.has(source.kind) ? (
+              <ImportSourceUsersDialog source={source} open={importing} onOpenChange={setImporting} />
+            ) : null}
           </>
         )
       }

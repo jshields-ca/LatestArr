@@ -4,7 +4,7 @@ import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
 
 import { ConfirmHost } from "./confirm-dialog";
-import { ConfirmDeleteButton, ListRow } from "./list-row";
+import { ConfirmDeleteButton, ListRow, RowMoreMenu } from "./list-row";
 
 describe("ListRow", () => {
   it("renders a leading icon, primary text, secondary metadata, and actions as a static row", () => {
@@ -156,5 +156,48 @@ describe("ConfirmDeleteButton", () => {
     resolveDelete();
     // Still on screen only when the delete failed, so it's usable again.
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete Alice" })).toBeEnabled());
+  });
+});
+
+// #512: one or two actions in view, the rest (and anything destructive) in More.
+describe("RowMoreMenu", () => {
+  it("lists its actions, then Delete last behind a confirmation", async () => {
+    const user = userEvent.setup();
+    const onImport = vi.fn();
+    const onConfirm = vi.fn(() => Promise.resolve());
+    render(
+      <>
+        <ConfirmHost />
+        <RowMoreMenu
+          name="Home Plex"
+          actions={[{ label: "Import users", onSelect: onImport }]}
+          remove={{ label: "Delete Home Plex", noun: "source", consequence: "Newsletters lose its items.", onConfirm }}
+        />
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions for Home Plex" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual(["Import users", "Delete…"]);
+    expect(await axe(screen.getByRole("menu"))).toHaveNoViolations();
+
+    await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    expect(await screen.findByRole("alertdialog", { name: "Delete Home Plex?" })).toHaveTextContent("Newsletters lose its items.");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "More actions for Home Plex" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Import users" }));
+    expect(onImport).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole("button", { name: "More actions for Home Plex" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    await user.click(await screen.findByRole("button", { name: "Delete source" }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledOnce());
+  });
+
+  it("shows nothing with nothing to offer", () => {
+    const { container } = render(<RowMoreMenu name="Home Plex" />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

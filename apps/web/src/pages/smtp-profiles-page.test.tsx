@@ -6,6 +6,7 @@ import { axe } from "jest-axe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SmtpProfilesPage } from "./smtp-profiles-page";
+import { chooseFromMore } from "@/test/more-menu";
 
 function renderPage() {
   return render(
@@ -264,7 +265,7 @@ describe("SmtpProfilesPage", () => {
     await screen.findByText("Primary");
 
     render(<ConfirmHost />);
-    await user.click(screen.getByRole("button", { name: "Delete Primary" }));
+    await chooseFromMore(user, "Primary", "Delete…");
     fetchMock.mockResolvedValueOnce({ status: 204, ok: true, json: () => Promise.resolve(undefined) });
     await user.click(await screen.findByRole("button", { name: "Delete email server" }));
 

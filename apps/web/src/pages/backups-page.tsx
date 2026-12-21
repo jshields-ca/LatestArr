@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { ConfirmDeleteButton } from "@/components/list-row";
+import { RowMoreMenu } from "@/components/list-row";
 import { ScheduleField, type ScheduleMode } from "@/components/schedule-field";
 import { CommandBox } from "@/components/command-box";
 import { cn } from "@/lib/utils";
@@ -185,10 +185,12 @@ function BackupRow({ backup, onDeleted }: { backup: BackupFile; onDeleted: (file
             Download
           </a>
         </Button>
-        <ConfirmDeleteButton
-          label={`Delete the backup from ${when}`}
-          noun="backup"
-          onConfirm={() =>
+        <RowMoreMenu
+          name={`the backup from ${when}`}
+          remove={{
+            label: `Delete the backup from ${when}`,
+            noun: "backup",
+            onConfirm: () =>
             deleteBackup(backup.filename)
               .then(() => {
                 onDeleted(backup.filename);
@@ -198,7 +200,7 @@ function BackupRow({ backup, onDeleted }: { backup: BackupFile; onDeleted: (file
                 toast({ variant: "destructive", title: "Couldn't delete the backup", description: errorMessage(err, "") || undefined });
                 throw err;
               })
-          }
+          }}
         />
       </div>
     </li>

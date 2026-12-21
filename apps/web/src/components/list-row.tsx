@@ -1,10 +1,18 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronRight, Loader2, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { confirmAction } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export interface ListRowExpand {
   expanded: boolean;
@@ -129,5 +137,80 @@ export function ConfirmDeleteButton({ label, noun, consequence, onConfirm }: Con
     <Button variant="ghost" size="icon" aria-label={label} title={label} disabled={deleting} onClick={() => void handleClick()}>
       {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
     </Button>
+  );
+}
+
+export interface RowMenuAction {
+  label: string;
+  icon?: LucideIcon;
+  onSelect: () => void;
+  disabled?: boolean;
+}
+
+/**
+ * The row's More menu (#512): every list keeps one or two main actions in
+ * view and the rest here, and anything destructive only here, last, behind
+ * a confirmation. `name` is the row's name, for the button's label.
+ */
+export function RowMoreMenu({
+  name,
+  actions = [],
+  remove,
+}: {
+  name: string;
+  actions?: RowMenuAction[];
+  remove?: ConfirmDeleteButtonProps;
+}) {
+  const [deleting, setDeleting] = useState(false);
+  if (actions.length === 0 && !remove) return null;
+  return (
+    // Not modal: a modal menu hides the page from screen readers and puts it
+    // back as it closes, which undid the same for a dialog opened from it.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`More actions for ${name}`} title="More" disabled={deleting}>
+          {deleting ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {actions.map(({ label, icon: Icon, onSelect, disabled }) => (
+          <DropdownMenuItem key={label} disabled={disabled} onSelect={onSelect}>
+            {Icon ? <Icon aria-hidden="true" /> : null}
+            {label}
+          </DropdownMenuItem>
+        ))}
+        {remove ? (
+          <>
+            {actions.length > 0 ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              destructive
+              onSelect={() => {
+                void (async () => {
+                  const confirmed = await confirmAction({
+                    title: `${remove.label}?`,
+                    description: remove.consequence ?? "This can't be undone.",
+                    confirmLabel: `Delete ${remove.noun}`,
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
+                  setDeleting(true);
+                  try {
+                    await remove.onConfirm();
+                  } catch {
+                    // The page says what went wrong.
+                  } finally {
+                    // Usually this row is gone by now; it's still here if the delete failed.
+                    setDeleting(false);
+                  }
+                })();
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete…
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { selectOption } from "@/test/select";
 
 import { UsersPage } from "./users-page";
+import { chooseFromMore } from "@/test/more-menu";
 
 vi.mock("@/components/auth-provider", () => ({
   useAuth: () => ({ user: { id: "u1", email: "admin@example.com", displayName: "Admin" } }),
@@ -63,8 +64,8 @@ describe("UsersPage", () => {
     expect(screen.getByText("You")).toBeInTheDocument();
     expect(screen.getByText("Temporary password")).toBeInTheDocument();
     expect(screen.getByText(/sam@example.com · Never signed in/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Deactivate Admin" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deactivate Sam" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions for Admin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions for Sam" })).toBeInTheDocument();
   });
 
   it("adds a user with a temporary password, requiring one when SSO is off", async () => {
@@ -100,11 +101,11 @@ describe("UsersPage", () => {
     render(<UsersPage />);
     await screen.findByText("Sam");
 
-    await user.click(screen.getByRole("button", { name: "Deactivate Sam" }));
+    await chooseFromMore(user, "Sam", "Deactivate");
     expect(await screen.findByText("Deactivated")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ isActive: false });
 
-    await user.click(screen.getByRole("button", { name: "Reset password for Sam" }));
+    await chooseFromMore(user, "Sam", "Reset password");
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Temporary password"), "another-temporary-1");
     await user.click(within(dialog).getByRole("button", { name: "Reset password" }));

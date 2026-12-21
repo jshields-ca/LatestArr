@@ -6,7 +6,7 @@ import { Check, Eye, Loader2, Pencil, Plus, RefreshCw, Send, TriangleAlert, X } 
 import { useHasRole, useOptionalAuth } from "@/components/auth-provider";
 import { EmailPreviewFrame, PreviewSchemeToggle, usePreviewScheme } from "@/components/email-preview-frame";
 import { ScheduleField, type ScheduleMode } from "@/components/schedule-field";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { ListRow, RowMoreMenu } from "@/components/list-row";
 import { DateTime } from "@/components/date-time";
 import { SendRunHistoryList, sendRunIconClass, sendRunStatusIcon } from "@/components/send-run-history";
 import { SourceLibraryPicker } from "@/components/source-library-picker";
@@ -1119,7 +1119,7 @@ function NewsletterDetailsForm({
 // Renders the next issue exactly as a send would (real items, template,
 // intro/footer/buttons) without emailing anyone, and can send that render
 // to a single address as a test.
-function NewsletterPreviewDialog({ newsletter }: { newsletter: Newsletter }) {
+function NewsletterPreviewDialog({ newsletter, className }: { newsletter: Newsletter; className?: string }) {
   const auth = useOptionalAuth();
   // Viewers can preview; sending a test is for editors and admins.
   const canSendTest = useHasRole("editor");
@@ -1172,7 +1172,7 @@ function NewsletterPreviewDialog({ newsletter }: { newsletter: Newsletter }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" className={className}>
           <Eye />
           Preview
         </Button>
@@ -1474,9 +1474,11 @@ function NewsletterCard({
               SettingRow below — the switch itself is no wider than the
               other header actions, so giving it its own row wasted space
               for a control this small. */}
+          {/* On a phone (#512): Scheduled on its own line, then Preview and
+              Send now as an equal pair, with More beside them. */}
           <label
             htmlFor={`newsletter-enabled-${newsletter.id}`}
-            className="flex items-center gap-1.5 text-sm text-muted-foreground"
+            className="flex basis-full items-center gap-1.5 text-sm text-muted-foreground sm:basis-auto"
           >
             <Switch
               id={`newsletter-enabled-${newsletter.id}`}
@@ -1489,7 +1491,7 @@ function NewsletterCard({
                 stops scheduled sends only; Send now still works. */}
             {newsletter.isEnabled ? "Scheduled" : "Paused"}
           </label>
-          <NewsletterPreviewDialog newsletter={newsletter} />
+          <NewsletterPreviewDialog newsletter={newsletter} className="flex-1 sm:flex-none" />
           {!canEdit ? null : (
             <>
               {/* Reachable without expanding the row — previously only lived
@@ -1500,15 +1502,20 @@ function NewsletterCard({
                 size="sm"
                 onClick={() => void handleSendNow()}
                 disabled={sending}
+                className="flex-1 sm:flex-none"
               >
                 {sending ? <Loader2 className="animate-spin" /> : <Send />}
                 Send now
               </Button>
-              <ConfirmDeleteButton
-                label={`Delete ${newsletter.name}`}
-                noun="newsletter"
-                consequence="Its schedule and send history are deleted with it."
-                onConfirm={handleDelete}
+              {/* Delete sat beside Send now (#512); it's in More now. */}
+              <RowMoreMenu
+                name={newsletter.name}
+                remove={{
+                  label: `Delete ${newsletter.name}`,
+                  noun: "newsletter",
+                  consequence: "Its schedule and send history are deleted with it.",
+                  onConfirm: handleDelete,
+                }}
               />
             </>
           )}

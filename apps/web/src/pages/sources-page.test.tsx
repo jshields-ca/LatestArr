@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SourcesPage } from "./sources-page";
 import { openSelect, selectOption } from "@/test/select";
+import { chooseFromMore } from "@/test/more-menu";
 
 const fetchMock = vi.fn();
 
@@ -628,7 +629,7 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
     await screen.findByText("Home Tautulli");
 
     render(<ConfirmHost />);
-    await user.click(screen.getByRole("button", { name: "Delete Home Tautulli" }));
+    await chooseFromMore(user, "Home Tautulli", "Delete…");
     expect(await screen.findByRole("alertdialog", { name: "Delete Home Tautulli?" })).toHaveTextContent("Newsletters that use it will stop including its items.");
 
     fetchMock.mockResolvedValueOnce({ status: 204, ok: true, json: () => Promise.resolve(undefined) });
@@ -676,7 +677,13 @@ describe("ImportSourceUsersDialog", () => {
     await screen.findByText("Home Tautulli");
     await screen.findByText("Book Library");
 
-    expect(screen.getAllByRole("button", { name: "Import users" })).toHaveLength(1);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions for Home Tautulli" }));
+    expect(await screen.findByRole("menuitem", { name: "Import users" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "More actions for Book Library" }));
+    expect(await screen.findByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Import users" })).not.toBeInTheDocument();
   });
 
   // #473: Plex can list an account with no name.
@@ -691,7 +698,7 @@ describe("ImportSourceUsersDialog", () => {
 
     render(<SourcesPage />);
     await screen.findByText("Home Tautulli");
-    await user.click(screen.getByRole("button", { name: "Import users" }));
+    await chooseFromMore(user, "Home Tautulli", "Import users");
     const dialog = await screen.findByRole("dialog");
 
     expect(await within(dialog).findByRole("checkbox", { name: "Unnamed user 7" })).toBeInTheDocument();
@@ -717,7 +724,7 @@ describe("ImportSourceUsersDialog", () => {
     render(<SourcesPage />);
     await screen.findByText("Home Tautulli");
 
-    await user.click(screen.getByRole("button", { name: "Import users" }));
+    await chooseFromMore(user, "Home Tautulli", "Import users");
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("alice@example.com");
     // Listed by name, whatever order the source gives (#398).
@@ -795,7 +802,7 @@ describe("ImportSourceUsersDialog", () => {
       fetchMock.mockResolvedValueOnce(jsonResponse(200, { recipients: [], memberships: [] }));
       render(<SourcesPage />);
       await screen.findByText("Home Tautulli");
-      await user.click(screen.getByRole("button", { name: "Import users" }));
+      await chooseFromMore(user, "Home Tautulli", "Import users");
       const dialog = await screen.findByRole("dialog");
       await within(dialog).findByText("alice@example.com");
       return { user, dialog };
@@ -888,7 +895,7 @@ describe("ImportSourceUsersDialog", () => {
 
     render(<SourcesPage />);
     await screen.findByText("Home Tautulli");
-    await user.click(screen.getByRole("button", { name: "Import users" }));
+    await chooseFromMore(user, "Home Tautulli", "Import users");
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("bob@example.com");
 
@@ -943,7 +950,7 @@ describe("ImportSourceUsersDialog", () => {
 
     render(<SourcesPage />);
     await screen.findByText("Home Tautulli");
-    await user.click(screen.getByRole("button", { name: "Import users" }));
+    await chooseFromMore(user, "Home Tautulli", "Import users");
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("ann@example.com");
 
@@ -1008,7 +1015,7 @@ describe("ImportSourceUsersDialog", () => {
 
     render(<SourcesPage />);
     await screen.findByText("Home Tautulli");
-    await user.click(screen.getByRole("button", { name: "Import users" }));
+    await chooseFromMore(user, "Home Tautulli", "Import users");
     await screen.findByRole("dialog");
 
     expect(await axe(document.body)).toHaveNoViolations();
