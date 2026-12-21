@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
-import { SaveActions } from "@/components/ui/save-actions";
+import { SaveBar } from "@/components/ui/save-bar";
 import { Select } from "@/components/ui/select";
 import { SettingRow } from "@/components/ui/setting-row";
 import { CardsSkeleton } from "@/components/ui/skeleton";
@@ -43,7 +43,15 @@ function sessionDaysProblem(value: string): string | null {
     : "Sign-ins last a whole number of days, 1 to 365.";
 }
 
-function SettingsForm({ view, onSaved }: { view: AppSettingsView; onSaved: (view: AppSettingsView) => void }) {
+function SettingsForm({
+  view,
+  onSaved,
+  onDiscard,
+}: {
+  view: AppSettingsView;
+  onSaved: (view: AppSettingsView) => void;
+  onDiscard: () => void;
+}) {
   const { settings, locked } = view;
   const [updateCheck, setUpdateCheck] = useState(settings.updateCheck);
   const [sessionDays, setSessionDays] = useState(String(settings.sessionDays));
@@ -170,7 +178,7 @@ function SettingsForm({ view, onSaved }: { view: AppSettingsView; onSaved: (view
               {error}
             </p>
           ) : null}
-          <SaveActions dirty={dirty} saving={saving} disabled={Boolean(sessionError)} label="Save" align="start" />
+          <SaveBar dirty={dirty} saving={saving} disabled={Boolean(sessionError)} onDiscard={onDiscard} />
         </form>
       </CardContent>
     </Card>
@@ -181,6 +189,8 @@ function SettingsForm({ view, onSaved }: { view: AppSettingsView; onSaved: (view
 // settings stay under Edit profile, in the account menu.
 export function AppSettingsPage() {
   const [view, setView] = useState<AppSettingsView | null>(null);
+  // Bumped by Discard, so the form starts again from what's saved.
+  const [formVersion, setFormVersion] = useState(0);
   const [profiles, setProfiles] = useState<SmtpProfile[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -208,7 +218,14 @@ export function AppSettingsPage() {
         </p>
       ) : null}
       {!view && !loadError ? <CardsSkeleton label="Loading app settings..." cards={[3]} /> : null}
-      {view ? <SettingsForm view={view} onSaved={setView} /> : null}
+      {view ? (
+        <SettingsForm
+          key={formVersion}
+          view={view}
+          onSaved={setView}
+          onDiscard={() => setFormVersion((version) => version + 1)}
+        />
+      ) : null}
 
       <SystemEmailCard profiles={profiles} />
 

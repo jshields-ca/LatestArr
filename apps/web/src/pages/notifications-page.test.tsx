@@ -76,7 +76,7 @@ describe("NotificationsPage", () => {
         settings: { ...savedSettings, email: { enabled: true, smtpProfileId: "smtp1", to: "me@example.com" } },
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/notifications", expect.objectContaining({ method: "PUT" })));
     const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];

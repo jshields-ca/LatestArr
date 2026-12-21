@@ -39,7 +39,10 @@ Three typefaces, bundled with the app: Plus Jakarta Sans for the interface, News
 ## Actions
 
 - **One primary button per view,** for the action the page is for. Others are `outline`; icon-only buttons are `ghost` with an `aria-label` and a matching `title`.
-- **Saving** follows the one rule in [CONTRIBUTING.md](../CONTRIBUTING.md#saving). Where a panel saves by itself beside a form that doesn't, say so in the panel.
+- **Saving** follows the one rule in [CONTRIBUTING.md](../CONTRIBUTING.md#saving):
+  - A form on a page saves with `SaveBar`, which appears on change and stays in view. A dialog saves with `SaveActions` in its footer.
+  - A switch, a picker or a list beside a form saves as soon as it changes and confirms it quietly: an inline "Saved" beside it, or a toast where there's no room.
+  - Where the two sit side by side (a newsletter's Details), the panel that saves by itself says so under its heading, and only the form gets the save bar.
 - **Deleting** uses `ConfirmDeleteButton` with a `noun` and, where anything else changes, a `consequence`. It asks in a dialog titled with the thing ("Delete Home Plex?") whose button names the action ("Delete source"). Check the consequence against what the server and the database's cascades do.
 - **Any other question** uses `confirmAction()`, with a confirm label that names the action.
 - **Changing several rows at once** follows the Recipients table: a checkbox per row and one in the heading, and the actions take the search row's place while anything is ticked, so the list doesn't jump and the filter can't change under a selection. One request does the whole change. A change that can be reversed needs no confirmation; a delete asks with the count.

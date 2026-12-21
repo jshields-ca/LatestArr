@@ -23,7 +23,7 @@ import { CardsSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SaveActions } from "@/components/ui/save-actions";
+import { SaveBar } from "@/components/ui/save-bar";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -232,7 +232,15 @@ function BackupsCard({ backups, onDeleted }: { backups: BackupFile[]; onDeleted:
   );
 }
 
-function SettingsCard({ overview, onSaved }: { overview: BackupOverview; onSaved: (next: BackupOverview) => void }) {
+function SettingsCard({
+  overview,
+  onSaved,
+  onDiscard,
+}: {
+  overview: BackupOverview;
+  onSaved: (next: BackupOverview) => void;
+  onDiscard: () => void;
+}) {
   const saved = overview.settings;
   const [enabled, setEnabled] = useState(saved.enabled);
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>(() =>
@@ -361,7 +369,7 @@ function SettingsCard({ overview, onSaved }: { overview: BackupOverview; onSaved
               {error}
             </p>
           ) : null}
-          <SaveActions dirty={dirty} saving={saving} label="Save" align="start" />
+          <SaveBar dirty={dirty} saving={saving} onDiscard={onDiscard} />
         </form>
       </CardContent>
     </Card>
@@ -475,6 +483,8 @@ function RestoreCard({ newest }: { newest: BackupFile | undefined }) {
 
 export function BackupsPage() {
   const [overview, setOverview] = useState<BackupOverview | null>(null);
+  // Bumped by Discard, so the settings form starts again from what's saved.
+  const [settingsVersion, setSettingsVersion] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
 
@@ -533,7 +543,12 @@ export function BackupsPage() {
               setOverview((prev) => prev && { ...prev, backups: prev.backups.filter((b) => b.filename !== filename) })
             }
           />
-          <SettingsCard overview={overview} onSaved={setOverview} />
+          <SettingsCard
+            key={settingsVersion}
+            overview={overview}
+            onSaved={setOverview}
+            onDiscard={() => setSettingsVersion((version) => version + 1)}
+          />
           <RestoreCard newest={overview.backups[0]} />
         </>
       ) : null}

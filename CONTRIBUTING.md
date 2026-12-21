@@ -66,7 +66,10 @@ If you're proposing support for a source that isn't in the README's supported-so
 Every screen follows one rule (#295), so people always know whether they need to press Save:
 
 - **Save straight away** for single, low-risk, easily reversed changes outside a form: a switch, a one-choice select, adding someone to a group from the group's own card. Confirm it quietly (an inline "Saved" or a toast).
-- **Use a Save button** where fields belong together or a half-finished state would be wrong: connection details, schedules, the design editor, settings pages. Use `SaveActions` (`components/ui/save-actions.tsx`), which is enabled only when something changed and says "Unsaved changes", and the helpers in `lib/unsaved-changes.ts`:
+- **Use a Save button** where fields belong together or a half-finished state would be wrong: connection details, schedules, the design editor, settings pages.
+  - **In a dialog,** use `SaveActions` (`components/ui/save-actions.tsx`) in its footer, which is always in view. It's enabled only when something changed and says "Unsaved changes".
+  - **In a form on a page,** use `SaveBar` (`components/ui/save-bar.tsx`, #512). It appears once something changes and sticks to the bottom of the screen while the form is in view, with **Unsaved changes**, **Discard** and **Save changes**, so Save is never scrolled away from what it saves. `onDiscard` puts the form back as last saved; remounting the form with a new `key` is the simplest way.
+  - Both use the helpers in `lib/unsaved-changes.ts`:
   - `useSavedSnapshot` or your own comparison for `dirty`;
   - `useUnsavedChanges(dirty)` to warn before reloading, closing the tab or following a sidebar link;
   - `guardClose` on a dialog's `onOpenChange`, and `await confirmDiscard()` before collapsing a panel;

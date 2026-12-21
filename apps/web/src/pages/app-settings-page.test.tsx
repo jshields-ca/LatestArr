@@ -78,19 +78,20 @@ describe("AppSettingsPage (#496)", () => {
 
     const updateCheck = await screen.findByRole("switch", { name: "Check for new releases" });
     expect(updateCheck).toBeChecked();
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    // The save bar only appears once something changes (#512).
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
 
     await user.click(updateCheck);
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
     const days = screen.getByLabelText("Stay signed in for");
     await user.clear(days);
     await user.type(days, "7");
     selectOption(screen.getByLabelText("Keep send history"), "1 year");
     expect(screen.getByText(/Older sends, with who got them, are deleted when you save/)).toBeInTheDocument();
 
-    await user.click(save);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saved).toEqual([{ updateCheck: false, sessionDays: 7, sendHistoryDays: 365 }]));
-    await waitFor(() => expect(save).toBeDisabled());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument());
   });
 
   it("won't save a sign-in length out of range", async () => {
@@ -106,7 +107,29 @@ describe("AppSettingsPage (#496)", () => {
     await user.type(days, "0");
     expect(days).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("Sign-ins last a whole number of days, 1 to 365.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("puts every field back as saved on Discard (#512)", async () => {
+    const user = userEvent.setup();
+    answer({
+      "GET /api/settings/app": () => jsonResponse(200, defaults),
+      "GET /api/smtp-profiles": () => jsonResponse(200, { smtpProfiles: [] }),
+      "GET /api/settings/system-mail": systemMail,
+    });
+    renderPage();
+    const updateCheck = await screen.findByRole("switch", { name: "Check for new releases" });
+    const days = screen.getByLabelText("Stay signed in for");
+    await user.click(updateCheck);
+    await user.clear(days);
+    await user.type(days, "7");
+
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("switch", { name: "Check for new releases" })).toBeChecked();
+    expect(screen.getByLabelText("Stay signed in for")).toHaveValue(defaults.settings.sessionDays);
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    // Focus isn't lost to the page when the bar goes.
+    expect(document.activeElement?.tagName).toBe("FORM");
   });
 
   it("shows a setting the environment decides as locked, and leaves it out of a save", async () => {
