@@ -545,3 +545,110 @@ describe("full source lifecycle", () => {
     expect(getResponse.statusCode).toBe(404);
   });
 });
+
+// Pley keeps a sign-in, not the password (#526): sources whose adapter
+// prepares its credentials.
+describe("sources that sign in (Pley)", () => {
+  function pleyServer(options: { login?: (body: Record<string, string>) => { status: number; body: unknown } } = {}) {
+    const calls: { path: string; method: string; auth?: string }[] = [];
+    let tokens = 0;
+    mockFetch.mockImplementation(async (input: URL | string, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+      calls.push({ path: url.pathname, method: init.method ?? "GET", auth });
+      if (url.pathname === "/api/auth/login") {
+        const body = JSON.parse(String(init.body)) as Record<string, string>;
+        const answer = options.login?.(body) ?? { status: 200, body: { user: { id: 1, username: body.username }, token: `tok${++tokens}` } };
+        return jsonResponse(answer.body, answer.status < 400, answer.status);
+      }
+      if (url.pathname === "/api/server/proof-key") return jsonResponse({ server_id: "srv1" });
+      if (url.pathname === "/api/server") return jsonResponse({ id: "srv1", name: "Home", version: "0.9.0" });
+      if (url.pathname === "/api/auth/me") return jsonResponse({ id: 1, username: "jo" });
+      return jsonResponse({}, true, 204);
+    });
+    return calls;
+  }
+
+  async function addPley(credentials: Record<string, string> = { username: "jo", password: "hunter22" }) {
+    return app.inject({
+      method: "POST",
+      url: "/api/sources",
+      cookies: { latestarr_session: sessionCookie },
+      payload: { name: "Pley", kind: "pley", baseUrl: "http://pley.lan:7539", credentials },
+    });
+  }
+
+  async function storedCredentials(id: string): Promise<Record<string, string>> {
+    const { decrypt } = await import("@latestarr/crypto");
+    const { getEncryptionKey } = await import("../../secrets.js");
+    const row = db.$client.prepare("SELECT credentials_encrypted AS c FROM source_connections WHERE id = ?").get(id) as { c: string };
+    return JSON.parse(decrypt(row.c, getEncryptionKey())) as Record<string, string>;
+  }
+
+  it("signs in when the source is added and keeps the sign-in, never the password", async () => {
+    const calls = pleyServer();
+    const response = await addPley({ username: "jo", password: "hunter22", code: "" });
+    expect(response.statusCode).toBe(201);
+    const id = response.json().source.id as string;
+    const stored = await storedCredentials(id);
+    expect(stored).toEqual({ token: "tok1", username: "jo", serverId: "srv1" });
+    expect(JSON.stringify(stored)).not.toContain("hunter22");
+
+    await app.inject({ method: "POST", url: `/api/sources/${id}/test`, cookies: { latestarr_session: sessionCookie } });
+    expect(calls.find((call) => call.path === "/api/auth/me")?.auth).toBe("Bearer tok1");
+  });
+
+  it("says which field is missing when Pley asks for a two-step code, and saves nothing", async () => {
+    pleyServer({ login: () => ({ status: 401, body: { code: "two_step", message: "code required" } }) });
+    const response = await addPley();
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ needs: "code", error: expect.stringMatching(/Two-step code/) });
+    const list = await app.inject({ method: "GET", url: "/api/sources", cookies: { latestarr_session: sessionCookie } });
+    expect(list.json().sources).toEqual([]);
+  });
+
+  it("answers 502 when the server can't be reached to sign in", async () => {
+    mockFetch.mockRejectedValue(new TypeError("fetch failed"));
+    const response = await addPley();
+    expect(response.statusCode).toBe(502);
+    expect(response.json().error).toBe("Couldn't reach the server to sign in: fetch failed");
+  });
+
+  it("signs in again when the credentials are typed again, and signs the old sign-in out", async () => {
+    const calls = pleyServer();
+    const id = (await addPley()).json().source.id as string;
+
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/api/sources/${id}`,
+      cookies: { latestarr_session: sessionCookie },
+      payload: { credentials: { username: "jo", password: "new-password" } },
+    });
+    expect(response.statusCode).toBe(200);
+    expect((await storedCredentials(id)).token).toBe("tok2");
+    expect(calls.find((call) => call.path === "/api/auth/logout")).toMatchObject({ method: "POST", auth: "Bearer tok1" });
+  });
+
+  it("keeps the old sign-in when signing in again fails", async () => {
+    let refuse = false;
+    pleyServer({ login: (body) => (refuse ? { status: 401, body: { code: "unauthorized" } } : { status: 200, body: { user: { id: 1, username: body.username }, token: "tok1" } }) });
+    const id = (await addPley()).json().source.id as string;
+    refuse = true;
+    const response = await app.inject({
+      method: "PATCH",
+      url: `/api/sources/${id}`,
+      cookies: { latestarr_session: sessionCookie },
+      payload: { credentials: { username: "jo", password: "wrong" } },
+    });
+    expect(response.statusCode).toBe(400);
+    expect((await storedCredentials(id)).token).toBe("tok1");
+  });
+
+  it("signs out when the source is deleted", async () => {
+    const calls = pleyServer();
+    const id = (await addPley()).json().source.id as string;
+    const response = await app.inject({ method: "DELETE", url: `/api/sources/${id}`, cookies: { latestarr_session: sessionCookie } });
+    expect(response.statusCode).toBe(204);
+    expect(calls.find((call) => call.path === "/api/auth/logout")).toMatchObject({ auth: "Bearer tok1" });
+  });
+});

@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 // packages/adapters/*/src/*-adapter.ts) — checked here too so the
 // "Import users" action only appears where it can actually work, rather
 // than every row offering it and most of them 404ing.
-export const KINDS_WITH_USER_IMPORT = new Set(["plex", "tautulli", "jellyfin", "emby", "audiobookshelf", "romm"]);
+export const KINDS_WITH_USER_IMPORT = new Set(["plex", "tautulli", "jellyfin", "emby", "audiobookshelf", "romm", "pley"]);
 
 // Loose on purpose: the server validates properly on import.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

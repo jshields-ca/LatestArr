@@ -229,9 +229,43 @@ export interface FetchedImage {
   contentType: string;
 }
 
+/**
+ * A sign-in the source refused, in words for the person who typed the
+ * credentials (a wrong password, a missing two-step code). `needs` names
+ * the field still to fill in, when that's what's missing. Thrown by
+ * prepareCredentials; any other error is the source being out of reach.
+ */
+export class SignInError extends Error {
+  constructor(
+    message: string,
+    readonly needs?: string,
+  ) {
+    super(message);
+    this.name = "SignInError";
+  }
+}
+
 export interface SourceAdapter {
   readonly kind: string;
   readonly capabilities: SourceCapabilities;
+
+  /**
+   * Turns what was typed into what's kept, when they differ: a source with
+   * no long-lived key (Pley, #526) signs in with a username and password
+   * and keeps only the sign-in it gets back, never the password. Called
+   * when a source is added and whenever its credentials are typed again;
+   * what it returns is stored (encrypted) in their place and is what every
+   * other method then gets as `config.credentials`. Throws SignInError when
+   * the source refuses. Optional: without it, credentials are kept as typed.
+   */
+  prepareCredentials?(config: SourceConnectionConfig): Promise<Record<string, string>>;
+
+  /**
+   * Ends a sign-in prepareCredentials made, when the source is deleted or
+   * signed in again, so it doesn't stay open on the server. Best-effort:
+   * never rejects.
+   */
+  releaseCredentials?(config: SourceConnectionConfig): Promise<void>;
 
   testConnection(config: SourceConnectionConfig): Promise<ConnectionTestResult>;
 
@@ -288,4 +322,10 @@ export interface SourceAdapter {
    * without failing the whole send.
    */
   fetchImageBytes?(config: SourceConnectionConfig, item: NewItem): Promise<FetchedImage | null>;
+}
+
+/** Whether an error is a SignInError, by name as well, so one thrown by an
+ *  adapter built against another copy of this package still counts. */
+export function isSignInError(err: unknown): err is SignInError {
+  return err instanceof SignInError || (err instanceof Error && err.name === "SignInError");
 }

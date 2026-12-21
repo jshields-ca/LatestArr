@@ -10,6 +10,7 @@ import { bookOrbitAdapter, bookloreAdapter, grimmoryAdapter } from "@latestarr/a
 import { registerAdapter } from "@latestarr/adapter-core";
 import { embyAdapter, jellyfinAdapter } from "@latestarr/adapter-jellyfin";
 import { plexAdapter } from "@latestarr/adapter-plex";
+import { pleyAdapter } from "@latestarr/adapter-pley";
 import { rommAdapter } from "@latestarr/adapter-romm";
 import { tautulliAdapter } from "@latestarr/adapter-tautulli";
 import type { Db } from "@latestarr/db";
@@ -54,6 +55,7 @@ registerAdapter(bookOrbitAdapter);
 registerAdapter(grimmoryAdapter);
 registerAdapter(audiobookshelfAdapter);
 registerAdapter(rommAdapter);
+registerAdapter(pleyAdapter);
 
 export interface BuildAppOptions {
   // Directory containing the built admin WebUI (apps/web's `dist`), served

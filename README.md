@@ -23,7 +23,7 @@
 
 ## Features
 
-- **Many sources, one newsletter.** Plex, Tautulli, Jellyfin, Emby, BookLore-family book libraries, Audiobookshelf, and RomM. Mix them in one newsletter or give each its own.
+- **Many sources, one newsletter.** Plex, Tautulli, Jellyfin, Emby, BookLore-family book libraries, Audiobookshelf, RomM, and Pley. Mix them in one newsletter or give each its own.
 - **Recipients without retyping.** Import your server's users, or paste or upload a CSV or Excel file, groups included. You see what will change before anything is saved, and can undo the last import.
 - **Design without code, or with it.** Pick fonts, colours, layout (cards, compact list, or grid), and what each item shows, and add your logo (with a dark mode version), with a live preview. Group items by type, fold a show's new episodes into one row, and add an intro, a footer note, and buttons. Switch to **code mode** (MJML) for full control.
 - **Where to watch.** Each item links to your server, and **Watch on Plex**-style buttons point people to the right place.
@@ -48,6 +48,7 @@
 | [Grimmory](https://github.com/grimmory-tools/grimmory) | Books | OPDS | ✅ Working |
 | [Audiobookshelf](https://www.audiobookshelf.org/) | Audiobooks, podcast episodes | Audiobookshelf API | ✅ Working |
 | [RomM](https://github.com/rommapp/romm) | Games | RomM API | ✅ Working |
+| [Pley](https://github.com/pley-media-server/pley) | Movies, TV, music, audiobooks | Pley API | 🧪 Needs testers |
 | Kavita, Komga, Calibre-Web, Immich, ... | Various | | Under consideration: [request one](https://github.com/jshields-ca/LatestArr/issues/new?template=adapter_request.yml) |
 
 Each source has a setup guide in the [docs](https://www.latestarr.app/docs/sources). BookLore, BookOrbit, and Grimmory are separate apps from a common lineage that share the same [OPDS](https://opds.io/) catalog feed, so one adapter covers all three.

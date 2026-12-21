@@ -41,6 +41,7 @@ const SERVICES: Record<string, { verb: string; service: string }> = {
   grimmory: { verb: "Read on", service: "Grimmory" },
   audiobookshelf: { verb: "Listen on", service: "Audiobookshelf" },
   romm: { verb: "Play on", service: "RomM" },
+  pley: { verb: "Watch on", service: "Pley" },
 };
 
 // The verb for a section, so a source with several kinds reads right in each.

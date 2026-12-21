@@ -22,7 +22,7 @@ function jsonResponse(status: number, body: unknown) {
   return { status, ok: status >= 200 && status < 300, json: () => Promise.resolve(body) };
 }
 
-const ALL_KINDS = ["tautulli", "plex", "jellyfin", "emby", "booklore", "bookorbit", "grimmory", "audiobookshelf", "romm"];
+const ALL_KINDS = ["tautulli", "plex", "jellyfin", "emby", "booklore", "bookorbit", "grimmory", "audiobookshelf", "romm", "pley"];
 
 // SourcesPage fetches the sources list and the available adapter kinds
 // in parallel on mount, so every render in these tests needs both queued.
@@ -141,6 +141,63 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       baseUrl: "http://localhost:8181",
       credentials: { apiKey: "secret-key" },
     });
+  });
+
+  // Pley keeps a sign-in, never the password (#526), and asks for a
+  // two-step code only when the account has one.
+  it("signs in to Pley, moving to the two-step code when Pley asks for it", async () => {
+    const user = userEvent.setup();
+    mockLoad({ sources: [] });
+    render(<SourcesPage />);
+    await screen.findByText("No sources yet");
+
+    await user.click(screen.getByRole("button", { name: "Add source" }));
+    const dialog = await screen.findByRole("dialog");
+    selectOption(within(dialog).getByLabelText("Source type"), "Pley");
+    expect(within(dialog).getByText(/keeps only that sign-in, never the password/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Name"), "Home Pley");
+    await user.type(within(dialog).getByLabelText("Base URL"), "http://localhost:7539");
+    await user.type(within(dialog).getByLabelText("Pley username"), "jo");
+    await user.type(within(dialog).getByLabelText("Pley password"), "hunter22");
+    const code = within(dialog).getByLabelText("Two-step code (if the account uses it)");
+    expect(code).not.toBeRequired();
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(400, { error: "This Pley account uses two-step sign-in. Enter the code from your authenticator app in Two-step code.", needs: "code" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Add source" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/uses two-step sign-in/);
+    await waitFor(() => expect(code).toHaveFocus());
+
+    await user.type(code, "123456");
+    fetchMock.mockResolvedValueOnce(jsonResponse(201, { source: { ...exampleSource, name: "Home Pley", kind: "pley" } }));
+    await user.click(within(dialog).getByRole("button", { name: "Add source" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/sources" && (init as RequestInit | undefined)?.method === "POST");
+    expect(JSON.parse((posts[1]![1] as RequestInit).body as string).credentials).toEqual({
+      username: "jo",
+      password: "hunter22",
+      code: "123456",
+    });
+  });
+
+  it("signs a Pley source in again only with a username and password", async () => {
+    const user = userEvent.setup();
+    mockLoad({ sources: [{ ...exampleSource, name: "Home Pley", kind: "pley" }] });
+    render(<SourcesPage />);
+    await screen.findByText("Home Pley");
+
+    await user.click(screen.getByRole("button", { name: "Edit Home Pley" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Pley username (leave blank to keep the current sign-in)")).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Two-step code (if the account uses it)"), "123456");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await within(dialog).findByText("Fill in the username and password to sign in again, or leave them blank to keep the current sign-in."),
+    ).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")).toBe(false);
   });
 
   it("explains that a Tautulli source has no item links without a Public URL", async () => {

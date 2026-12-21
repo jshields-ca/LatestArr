@@ -1,0 +1,373 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  IMAGE_REQUEST_TIMEOUT_MS,
+  readBytesCapped,
+  SignInError,
+  SOURCE_REQUEST_TIMEOUT_MS,
+  sameOrigin,
+  trimTrailingSlashes,
+} from "@latestarr/adapter-core";
+
+// Pley's own API (docs/API.md in pley-media-server/pley): JSON under /api,
+// snake_case, ids are numbers and times are unix seconds. Its Plex- and
+// Jellyfin-compatible APIs take long-lived tokens, but this one doesn't
+// (#526): LatestArr signs in with a username and password once, keeps the
+// session token Pley gives back (which lasts until it goes 90 days unused),
+// and never keeps the password.
+
+export type LibraryKind = "movies" | "shows" | "music" | "audiobooks";
+
+export interface PleyServer {
+  id: string;
+  name: string;
+  version?: string;
+  two_step_required?: boolean;
+  proof?: string | null;
+  address?: string;
+}
+
+export interface PleyUser {
+  id: number;
+  username: string;
+  name: string;
+  is_admin: boolean;
+  managed: boolean;
+  disabled: boolean;
+}
+
+export interface PleyLibrary {
+  id: number;
+  name: string;
+  kind: LibraryKind;
+}
+
+export interface PleyItem {
+  id: number;
+  library_id: number;
+  kind: string;
+  title: string;
+  year?: number;
+  index?: number;
+  parent_id?: number;
+  parent_title?: string;
+  parent_index?: number;
+  grandparent_id?: number;
+  grandparent_title?: string;
+  duration_ms?: number;
+  rating?: number;
+  added_at: number;
+  poster_url?: string;
+  leaf_count?: number;
+  summary?: string;
+  release_date?: string;
+  authors?: string[];
+}
+
+export interface PleyItemDetail extends PleyItem {
+  tmdb_id?: number | null;
+  imdb_id?: string | null;
+  book?: { asin?: string };
+}
+
+/** What's kept for a Pley source in place of the password. */
+export interface PleySession {
+  token: string;
+  /** The account signed in, shown on the Sources page. */
+  username: string;
+  /** The server signed in to, which proves it before each use. */
+  serverId: string;
+  proofId?: string;
+  proofKey?: string;
+}
+
+const USER_AGENT = "LatestArr";
+
+function buildUrl(baseUrl: string, path: string, params: Record<string, string> = {}): URL {
+  const url = new URL(`${trimTrailingSlashes(baseUrl)}${path}`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url;
+}
+
+// Pley shows audiobook libraries only to requests that say they can show
+// them. Pictures don't depend on it.
+function headers(token?: string): Record<string, string> {
+  return {
+    Accept: "application/json",
+    "User-Agent": USER_AGENT,
+    "X-Pley-Features": "audiobooks",
+    ...(token && { Authorization: `Bearer ${token}` }),
+  };
+}
+
+async function errorMessage(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { message?: unknown };
+    return typeof body.message === "string" ? body.message : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const SIGNED_OUT_MESSAGE =
+  "Pley ended LatestArr's sign-in (signed out, a new password, or 90 days unused). Edit the source and sign in again.";
+
+async function call<T>(baseUrl: string, token: string, path: string, params?: Record<string, string>): Promise<T> {
+  const response = await fetch(buildUrl(baseUrl, path, params), {
+    headers: headers(token),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  });
+  if (response.status === 401) throw new Error(SIGNED_OUT_MESSAGE);
+  if (!response.ok) {
+    const message = await errorMessage(response);
+    throw new Error(`Pley request failed with HTTP ${response.status}${message ? `: ${message}` : ""}`);
+  }
+  return (await response.json()) as T;
+}
+
+export async function getServer(baseUrl: string, proof?: { challenge: string; proofId: string }): Promise<PleyServer> {
+  const response = await fetch(
+    buildUrl(baseUrl, "/api/server", proof ? { challenge: proof.challenge, proof_id: proof.proofId } : {}),
+    // A proof counts only from the address itself, never after a redirect.
+    { headers: headers(), redirect: "manual", signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS) },
+  );
+  if (!response.ok) {
+    const message = response.status >= 300 && response.status < 400 ? "it redirected elsewhere" : await errorMessage(response);
+    const error = new Error(`Pley answered HTTP ${response.status}${message ? `: ${message}` : ""}`);
+    (error as Error & { status?: number }).status = response.status;
+    throw error;
+  }
+  return (await response.json()) as PleyServer;
+}
+
+interface LoginFailure {
+  code?: string;
+  message?: string;
+}
+
+/**
+ * Signs in and returns the session to keep. Pley gives the token in the
+ * body only to clients that send no Origin header, as a server's fetch
+ * doesn't. Refusals are SignInErrors, worded for the Sources page.
+ */
+export async function signIn(
+  baseUrl: string,
+  input: { username: string; password: string; code?: string },
+): Promise<PleySession> {
+  const response = await fetch(buildUrl(baseUrl, "/api/auth/login"), {
+    method: "POST",
+    headers: { ...headers(), "Content-Type": "application/json" },
+    body: JSON.stringify({ username: input.username, password: input.password, ...(input.code && { code: input.code }) }),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    let failure: LoginFailure = {};
+    try {
+      failure = (await response.json()) as LoginFailure;
+    } catch {
+      // Not Pley's JSON: answered below by status.
+    }
+    if (response.status === 401 && failure.code === "two_step") {
+      throw new SignInError(
+        input.code
+          ? "Pley didn't accept that two-step code. Enter the current code from your authenticator app, or a recovery code."
+          : "This Pley account uses two-step sign-in. Enter the code from your authenticator app in Two-step code.",
+        "code",
+      );
+    }
+    if (response.status === 401 && failure.code === "two_step_setup") {
+      throw new SignInError(
+        "This Pley server requires two-step sign-in, and this account hasn't set it up yet. Sign in to Pley's web app once to set it up, then sign in here with a code.",
+      );
+    }
+    if (response.status === 401) throw new SignInError("Pley didn't accept that username and password.");
+    if (response.status === 403) throw new SignInError("That Pley account is disabled.");
+    if (response.status === 429) {
+      throw new SignInError("Too many sign-in attempts. Pley allows 5 failures in 15 minutes, so wait a while and try again.");
+    }
+    throw new Error(`Pley answered HTTP ${response.status}${failure.message ? `: ${failure.message}` : ""}`);
+  }
+  const body = (await response.json()) as { user?: PleyUser; token?: string };
+  if (!body.token || !body.user) throw new Error("Pley signed in but sent no token back");
+
+  // The key the server proves itself with before each later use. A server
+  // older than these proofs has no such endpoint: its id alone is kept.
+  const keyResponse = await fetch(buildUrl(baseUrl, "/api/server/proof-key"), {
+    headers: headers(body.token),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  }).catch(() => undefined);
+  let key: { server_id?: string; proof_id?: string; proof_key?: string } = {};
+  if (keyResponse?.ok) key = (await keyResponse.json()) as typeof key;
+  const serverId = key.server_id ?? (await getServer(baseUrl)).id;
+
+  return {
+    token: body.token,
+    username: body.user.username,
+    serverId,
+    ...(key.proof_id && key.proof_key && { proofId: key.proof_id, proofKey: key.proof_key }),
+  };
+}
+
+/** Ends a session. Best-effort: never rejects. */
+export async function signOut(baseUrl: string, token: string): Promise<void> {
+  await fetch(buildUrl(baseUrl, "/api/auth/logout"), {
+    method: "POST",
+    headers: headers(token),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  }).catch(() => undefined);
+}
+
+/** The address a proof covers, written as Pley writes its issuer: scheme,
+ *  lower-case host and any port that isn't the default, no path. */
+export function proofAddress(baseUrl: string): string {
+  return new URL(baseUrl).origin;
+}
+
+export function serverProof(proofKey: string, serverId: string, address: string, challenge: string): string {
+  return createHmac("sha256", Buffer.from(proofKey, "base64url"))
+    .update(`pley-server-proof\n${serverId}\n${address}\n${challenge}`)
+    .digest("base64url");
+}
+
+function sameText(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+// As Pley's own apps do, a proof counts for half an hour.
+const PROOF_LIFETIME_MS = 30 * 60 * 1000;
+const provenAt = new Map<string, number>();
+
+/** Test-only: forgets every proof. */
+export function clearProofs(): void {
+  provenAt.clear();
+}
+
+/**
+ * Makes sure the server at baseUrl is the one LatestArr signed in to before
+ * the token goes there: an address can later lead to another device (the
+ * router hands it out again). The server answers a random challenge with
+ * an HMAC under a key only it and this sign-in share. A session from a Pley
+ * older than these proofs has no key, and isn't checked.
+ */
+export async function verifyServer(baseUrl: string, session: PleySession): Promise<void> {
+  if (!session.proofId || !session.proofKey) return;
+  const address = proofAddress(baseUrl);
+  const cacheKey = `${address}\n${session.serverId}\n${session.proofId}`;
+  const proven = provenAt.get(cacheKey);
+  if (proven !== undefined && Date.now() - proven < PROOF_LIFETIME_MS) return;
+
+  const challenge = randomBytes(32).toString("base64url");
+  let server: PleyServer;
+  try {
+    server = await getServer(baseUrl, { challenge, proofId: session.proofId });
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    // A 5xx is the server (or a proxy before it) out of reach for now.
+    if (status === undefined || status >= 500) throw err;
+    throw new Error(
+      `LatestArr didn't send its Pley sign-in, because the server at this address wouldn't prove it's the one signed in to (${(err as Error).message}). Pley proves itself only to apps on its home network, or through a proxy there.`,
+      { cause: err },
+    );
+  }
+  const expected = serverProof(session.proofKey, session.serverId, address, challenge);
+  if (server.id === session.serverId && typeof server.proof === "string" && sameText(server.proof, expected)) {
+    provenAt.set(cacheKey, Date.now());
+    return;
+  }
+  if (server.id === session.serverId && server.address && server.address !== address) {
+    throw new Error(
+      `The Pley server here proved itself for ${server.address}, not ${address}. A reverse proxy in front of Pley must pass on the original Host and X-Forwarded-Proto.`,
+    );
+  }
+  throw new Error(
+    "LatestArr didn't send its Pley sign-in, because another server answers at this address now. Check the Base URL, or edit the source and sign in again if this Pley server was reinstalled.",
+  );
+}
+
+export function getMe(baseUrl: string, token: string): Promise<PleyUser> {
+  return call<PleyUser>(baseUrl, token, "/api/auth/me");
+}
+
+export function getLibraries(baseUrl: string, token: string): Promise<PleyLibrary[]> {
+  return call<PleyLibrary[]>(baseUrl, token, "/api/libraries");
+}
+
+/** A library's top-level items (a music library's albums), newest first. */
+export async function getNewestItems(
+  baseUrl: string,
+  token: string,
+  libraryId: number,
+  options: { offset: number; limit: number; albums?: boolean; summaries?: boolean },
+): Promise<PleyItem[]> {
+  const body = await call<{ items?: PleyItem[] }>(baseUrl, token, `/api/libraries/${libraryId}/items`, {
+    sort: "added",
+    order: "desc",
+    offset: String(options.offset),
+    limit: String(options.limit),
+    ...(options.albums && { kind: "album" }),
+    ...(options.summaries && { summaries: "1" }),
+  });
+  return body.items ?? [];
+}
+
+/** A show's seasons, a season's episodes, by number. */
+export async function getChildren(baseUrl: string, token: string, id: number): Promise<PleyItem[]> {
+  const body = await call<{ items?: PleyItem[] }>(baseUrl, token, `/api/items/${id}/children`);
+  return body.items ?? [];
+}
+
+/** One item's details. Not for movies or episodes: asking for one of those
+ *  starts Pley reading its video ahead, as if it were about to play. */
+export function getItem(baseUrl: string, token: string, id: number): Promise<PleyItemDetail> {
+  return call<PleyItemDetail>(baseUrl, token, `/api/items/${id}`);
+}
+
+/** Every account, for an administrator's sign-in. */
+export async function getUsers(baseUrl: string, token: string): Promise<PleyUser[]> {
+  const response = await fetch(buildUrl(baseUrl, "/api/users"), {
+    headers: headers(token),
+    redirect: "error",
+    signal: AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+  });
+  if (response.status === 403) {
+    throw new Error("Listing Pley's users needs an administrator's account. Sign this source in as one to import them.");
+  }
+  if (response.status === 401) throw new Error(SIGNED_OUT_MESSAGE);
+  if (!response.ok) throw new Error(`Pley request failed with HTTP ${response.status}`);
+  return (await response.json()) as PleyUser[];
+}
+
+/** An image address from an item (its poster_url), sized for an email card. */
+export function imageUrl(baseUrl: string, path: string): string {
+  const url = new URL(`${trimTrailingSlashes(baseUrl)}${path.startsWith("/") ? path : `/${path}`}`);
+  url.searchParams.set("w", "300");
+  return url.toString();
+}
+
+/** Resolves to null (never rejects), so one missing poster doesn't fail a
+ *  send. The token goes only to the source's own address. */
+export async function fetchImage(
+  baseUrl: string,
+  token: string,
+  url: string,
+): Promise<{ data: Uint8Array; contentType: string } | null> {
+  if (!sameOrigin(url, baseUrl)) return null;
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "image/*", "User-Agent": USER_AGENT, Authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get("content-type") ?? "image/jpeg";
+    const data = await readBytesCapped(response);
+    return data ? { data, contentType } : null;
+  } catch {
+    return null;
+  }
+}

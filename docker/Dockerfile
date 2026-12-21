@@ -18,6 +18,7 @@ COPY packages/adapters/plex/package.json packages/adapters/plex/package.json
 COPY packages/adapters/jellyfin/package.json packages/adapters/jellyfin/package.json
 COPY packages/adapters/booklore-family/package.json packages/adapters/booklore-family/package.json
 COPY packages/adapters/audiobookshelf/package.json packages/adapters/audiobookshelf/package.json
+COPY packages/adapters/pley/package.json packages/adapters/pley/package.json
 COPY packages/adapters/romm/package.json packages/adapters/romm/package.json
 RUN pnpm install --frozen-lockfile
 

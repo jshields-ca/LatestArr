@@ -59,6 +59,9 @@ importers:
       '@latestarr/adapter-plex':
         specifier: workspace:*
         version: link:../../packages/adapters/plex
+      '@latestarr/adapter-pley':
+        specifier: workspace:*
+        version: link:../../packages/adapters/pley
       '@latestarr/adapter-romm':
         specifier: workspace:*
         version: link:../../packages/adapters/romm
@@ -369,6 +372,28 @@ importers:
         version: 5.1.2(@types/node@24.19.4)(jsdom@31.0.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.25.12)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/adapters/plex:
+    dependencies:
+      '@latestarr/adapter-core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@latestarr/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@types/node':
+        specifier: ^24.19.4
+        version: 24.19.4
+      eslint:
+        specifier: ^10.16.0
+        version: 10.16.0(jiti@2.7.0)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.4)(jsdom@31.0.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.25.12)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/adapters/pley:
     dependencies:
       '@latestarr/adapter-core':
         specifier: workspace:*

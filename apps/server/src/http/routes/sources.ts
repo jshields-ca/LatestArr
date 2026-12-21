@@ -1,8 +1,16 @@
-import { getAdapter, listAdapterKinds, MEDIA_KINDS, mediaKindsFor, type SourceAdapter } from "@latestarr/adapter-core";
+import {
+  getAdapter,
+  isSignInError,
+  listAdapterKinds,
+  MEDIA_KINDS,
+  mediaKindsFor,
+  type SourceAdapter,
+  type SourceConnectionConfig,
+} from "@latestarr/adapter-core";
 import { decrypt, encrypt } from "@latestarr/crypto";
 import { type Db, sourceConnections } from "@latestarr/db";
 import { eq } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { getEncryptionKey } from "../../secrets.js";
 import { changedFields } from "../log-fields.js";
@@ -30,6 +38,48 @@ function decryptCredentials(row: SelectedSourceConnection): Record<string, strin
   return JSON.parse(
     decrypt(row.credentialsEncrypted, getEncryptionKey()),
   ) as Record<string, string>;
+}
+
+function configOf(row: SelectedSourceConnection): SourceConnectionConfig {
+  return { baseUrl: row.baseUrl, publicUrl: row.publicUrl ?? undefined, credentials: decryptCredentials(row) };
+}
+
+// What to store for credentials that were typed: as typed, or what the
+// source's sign-in turns them into (Pley keeps a sign-in, never the
+// password: #526). Sends the error and returns undefined when the source
+// refuses the sign-in (400, with the field still to fill in) or can't be
+// reached to ask (502).
+async function credentialsToStore(
+  adapter: SourceAdapter,
+  config: SourceConnectionConfig,
+  reply: FastifyReply,
+): Promise<Record<string, string> | undefined> {
+  if (!adapter.prepareCredentials) return config.credentials;
+  try {
+    return await adapter.prepareCredentials(config);
+  } catch (err) {
+    if (isSignInError(err)) {
+      void reply.code(400).send({ error: err.message, ...(err.needs && { needs: err.needs }) });
+    } else {
+      const reason = err instanceof Error ? err.message : "Unknown error";
+      void reply.code(502).send({ error: `Couldn't reach the server to sign in: ${reason}` });
+    }
+    return undefined;
+  }
+}
+
+// Ends a sign-in that's no longer used (the source was deleted or signed in
+// again). Best-effort: a server that's out of reach keeps it until it ends
+// on its own.
+async function releaseCredentials(adapter: SourceAdapter | undefined, row: SelectedSourceConnection): Promise<void> {
+  if (!adapter?.releaseCredentials) return;
+  let config: SourceConnectionConfig;
+  try {
+    config = configOf(row);
+  } catch {
+    return;
+  }
+  await adapter.releaseCredentials(config).catch(() => undefined);
 }
 
 // publicUrl is optional and, unlike baseUrl, allowed to be an empty string
@@ -103,7 +153,9 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(400).send({ error: `Unknown source kind: ${kind}` });
       }
 
-      const credentialsEncrypted = encrypt(JSON.stringify(credentials), getEncryptionKey());
+      const stored = await credentialsToStore(adapter, { baseUrl, publicUrl: publicUrl || undefined, credentials }, reply);
+      if (!stored) return reply;
+      const credentialsEncrypted = encrypt(JSON.stringify(stored), getEncryptionKey());
       const [row] = await db
         .insert(sourceConnections)
         .values({
@@ -147,16 +199,21 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
       if (!body) return reply;
       const { name, baseUrl, publicUrl, watchKinds, credentials } = body;
 
-      let storedKinds: string[] | null | undefined;
-      if (watchKinds !== undefined) {
-        const [existing] = await db
-          .select({ kind: sourceConnections.kind })
-          .from(sourceConnections)
-          .where(eq(sourceConnections.id, request.params.id));
+      let existing: SelectedSourceConnection | undefined;
+      let adapter: SourceAdapter | undefined;
+      if (watchKinds !== undefined || credentials !== undefined) {
+        [existing] = await db.select().from(sourceConnections).where(eq(sourceConnections.id, request.params.id));
         if (!existing) return reply.code(404).send({ error: "Not found" });
-        const adapter = getAdapter(existing.kind);
+        adapter = getAdapter(existing.kind);
         if (!adapter) return reply.code(400).send({ error: `Unknown source kind: ${existing.kind}` });
-        storedKinds = storedWatchKinds(adapter, watchKinds);
+      }
+      const storedKinds = watchKinds !== undefined ? storedWatchKinds(adapter!, watchKinds) : undefined;
+
+      let stored: Record<string, string> | undefined;
+      if (credentials !== undefined) {
+        const nextPublicUrl = publicUrl !== undefined ? publicUrl || undefined : (existing!.publicUrl ?? undefined);
+        stored = await credentialsToStore(adapter!, { baseUrl: baseUrl ?? existing!.baseUrl, publicUrl: nextPublicUrl, credentials }, reply);
+        if (!stored) return reply;
       }
 
       const [row] = await db
@@ -166,13 +223,15 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
           ...(baseUrl !== undefined && { baseUrl }),
           ...(publicUrl !== undefined && { publicUrl: publicUrl || null }),
           ...(storedKinds !== undefined && { watchKinds: storedKinds }),
-          ...(credentials !== undefined && {
-            credentialsEncrypted: encrypt(JSON.stringify(credentials), getEncryptionKey()),
+          ...(stored !== undefined && {
+            credentialsEncrypted: encrypt(JSON.stringify(stored), getEncryptionKey()),
           }),
         })
         .where(eq(sourceConnections.id, request.params.id))
         .returning();
 
+      // The sign-in these credentials replace isn't used any more.
+      if (row && stored !== undefined) await releaseCredentials(adapter, existing!);
       if (!row) {
         return reply.code(404).send({ error: "Not found" });
       }
@@ -181,6 +240,8 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
     });
 
     scope.delete<{ Params: IdParams }>("/sources/:id", async (request, reply) => {
+      const [existing] = await db.select().from(sourceConnections).where(eq(sourceConnections.id, request.params.id));
+      if (existing) await releaseCredentials(getAdapter(existing.kind), existing);
       const [deleted] = await db
         .delete(sourceConnections)
         .where(eq(sourceConnections.id, request.params.id))
@@ -205,11 +266,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(400).send({ error: `Unknown source kind: ${row.kind}` });
       }
 
-      const result = await adapter.testConnection({
-        baseUrl: row.baseUrl,
-        publicUrl: row.publicUrl ?? undefined,
-        credentials: decryptCredentials(row),
-      });
+      const result = await adapter.testConnection(configOf(row));
 
       await db
         .update(sourceConnections)
@@ -246,11 +303,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(400).send({ error: `Unknown source kind: ${row.kind}` });
       }
 
-      const libraries = await adapter.listLibraries({
-        baseUrl: row.baseUrl,
-        publicUrl: row.publicUrl ?? undefined,
-        credentials: decryptCredentials(row),
-      });
+      const libraries = await adapter.listLibraries(configOf(row));
 
       return reply.send({ libraries });
     });
@@ -277,11 +330,7 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(404).send({ error: `${row.kind} sources don't support listing users` });
       }
 
-      const users = await adapter.listUsers({
-        baseUrl: row.baseUrl,
-        publicUrl: row.publicUrl ?? undefined,
-        credentials: decryptCredentials(row),
-      });
+      const users = await adapter.listUsers(configOf(row));
 
       return reply.send({ users });
     });
