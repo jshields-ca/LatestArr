@@ -425,11 +425,56 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
       introAlign: "left",
       footerNote: "",
       footerAlign: "left",
-      ctas: [{ label: "Open Plex", url: "https://app.plex.tv" }],
+      ctas: [{ label: "Open Plex", url: "https://app.plex.tv", icon: null }],
       ctaPlacement: "afterIntro",
       notice: { type: "info", title: "", body: "", placement: "afterIntro" },
-      sourceButtons: { enabled: true, placement: "end" },
+      sourceButtons: { enabled: true, placement: "end", icons: false },
     });
+  });
+
+  // #403: an icon on a button, built in or from an address, and app icons
+  // on the Where to watch buttons.
+  it("gives a button an icon, and Where to watch buttons their app's icon", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByTitle("Design preview");
+
+    await user.click(screen.getByRole("button", { name: "Add button" }));
+    await user.type(screen.getByLabelText("Button 1 label"), "Request a film");
+    await user.type(screen.getByLabelText("Button 1 URL"), "https://requests.example.com");
+    selectOption(screen.getByLabelText("Button 1 icon"), "Film");
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.content.ctas).toEqual([
+      { label: "Request a film", url: "https://requests.example.com", icon: "film" },
+    ]));
+
+    // An image address: Save waits for a full one, and the preview shows
+    // the button without it meanwhile.
+    selectOption(screen.getByLabelText("Button 1 icon"), "Image address…");
+    const address = screen.getByLabelText("Button 1 icon address");
+    expect(address).toHaveAccessibleDescription(/Add the icon's image address/);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.content.ctas[0].icon).toBeNull());
+    await user.type(address, "https://cdn.example.com/seerr.png");
+    expect(address).toHaveAccessibleDescription(/small square PNG/);
+    await waitFor(() =>
+      expect(previewBodies.at(-1)?.settings.content.ctas[0].icon).toBe("https://cdn.example.com/seerr.png"),
+    );
+
+    await user.click(screen.getByRole("switch", { name: "Show each app's icon" }));
+    await waitFor(() => expect(previewBodies.at(-1)?.settings.content.sourceButtons.icons).toBe(true));
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument());
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH") as [string, RequestInit];
+    const { content } = JSON.parse(patch[1].body as string).settings;
+    expect(content.ctas).toEqual([
+      { label: "Request a film", url: "https://requests.example.com", icon: "https://cdn.example.com/seerr.png" },
+    ]);
+    expect(content.sourceButtons.icons).toBe(true);
+
+    // Back to no icon.
+    selectOption(screen.getByLabelText("Button 1 icon"), "No icon");
+    expect(screen.queryByLabelText("Button 1 icon address")).not.toBeInTheDocument();
   });
 
   // #293: colours that otherwise follow the accent, button styles, and a

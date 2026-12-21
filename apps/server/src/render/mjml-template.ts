@@ -142,12 +142,14 @@ export interface MjmlRenderContext {
   unsubscribeByReply?: boolean;
   /** Up to a handful of {label, url} call-to-action buttons the default
    * template renders as a row of buttons. Bound as {{#each ctas}} for any
-   * template that references it. */
-  ctas?: { label: string; url: string }[];
+   * template that references it. A button with an icon (#403) has
+   * `icon` ({src, width}), shown 16px tall before its label. */
+  ctas?: { label: string; url: string; icon?: { src: string; width: number } }[];
   /** "Watch on Plex"-style buttons, one per linked source with a public
    * URL (source-buttons.ts). Bound as {{#each sourceButtons}}, or
-   * {{#sourceButtonsFor contentType="movie"}} for one section's. */
-  sourceButtons?: SourceButton[];
+   * {{#sourceButtonsFor contentType="movie"}} for one section's. Each
+   * has `icon` too when the design shows app icons (#403). */
+  sourceButtons?: (SourceButton & { icon?: { src: string; width: number } })[];
 }
 
 // Shared by runtimeMinutes (movies/TV) and durationSeconds (audiobooks,

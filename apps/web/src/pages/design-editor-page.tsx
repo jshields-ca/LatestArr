@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 
+import { ButtonIconPicker } from "@/components/button-icon-picker";
 import { ColourField, type ContrastPair, type PaletteColour } from "@/components/colour-field";
 import { DesignCodeReference } from "@/components/design-code-reference";
 import { DesignWordingFields, wordingSummary } from "@/components/design-wording-fields";
@@ -76,8 +77,12 @@ import {
   type DesignLayout,
   type DesignSettings,
   type DesignSourceButtonPlacement,
+  ctaIconProblem,
+  isBuiltInButtonIcon,
   isCompleteCta,
+  isHttpUrl,
   logoProblem,
+  previewableCtas,
   moveSection,
   orderedSections,
   MAX_DESIGN_CTAS,
@@ -695,13 +700,25 @@ function CtaRows({ ctas, onChange }: { ctas: DesignCta[]; onChange: (ctas: Desig
       ) : (
         <ul className="flex flex-col gap-2">
           {ctas.map((cta, index) => {
-            const incomplete = !isCompleteCta(cta);
+            const incomplete = !(cta.label.trim() && isHttpUrl(cta.url));
             const hintId = `design-cta-hint-${index}`;
+            const iconProblem = ctaIconProblem(cta.icon);
+            const iconAddress = cta.icon !== null && cta.icon !== undefined && !isBuiltInButtonIcon(cta.icon);
+            const iconHintId = `design-cta-icon-hint-${index}`;
+            const setIcon = (icon: string | null) => onChange(ctas.map((c, i) => (i === index ? { ...c, icon } : c)));
             // Named by the label when it has one, so "Move Request a film up".
             const name = cta.label.trim() || `button ${index + 1}`;
             return (
               <li key={index} className="flex flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-2">
+                  <ButtonIconPicker
+                    id={`design-cta-icon-${index}`}
+                    label={`Button ${index + 1} icon`}
+                    icon={cta.icon}
+                    onChange={setIcon}
+                    // Its own line on a phone, so the label keeps its room.
+                    className="shrink-0 basis-full sm:w-40 sm:basis-auto"
+                  />
                   <Input
                     aria-label={`Button ${index + 1} label`}
                     placeholder="Label"
@@ -756,10 +773,27 @@ function CtaRows({ ctas, onChange }: { ctas: DesignCta[]; onChange: (ctas: Desig
                     aria-describedby={incomplete ? hintId : undefined}
                     className="basis-full"
                   />
+                  {iconAddress ? (
+                    <Input
+                      aria-label={`Button ${index + 1} icon address`}
+                      placeholder="https://.../icon.png"
+                      value={cta.icon ?? ""}
+                      onChange={(e) => setIcon(e.target.value)}
+                      aria-describedby={iconHintId}
+                      aria-invalid={Boolean(cta.icon) && iconProblem !== null}
+                      className="basis-full"
+                    />
+                  ) : null}
                 </div>
                 {incomplete ? (
                   <p id={hintId} className="text-xs text-muted-foreground">
                     Add a label and a full link starting with https:// to use this button.
+                  </p>
+                ) : null}
+                {iconAddress ? (
+                  <p id={iconHintId} className="text-xs text-muted-foreground">
+                    {iconProblem ??
+                      "A small square PNG, JPEG or GIF works best. A copy goes in each email, so it shows even if the address changes."}
                   </p>
                 ) : null}
               </li>
@@ -769,7 +803,12 @@ function CtaRows({ ctas, onChange }: { ctas: DesignCta[]; onChange: (ctas: Desig
       )}
       {ctas.length < MAX_DESIGN_CTAS ? (
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange([...ctas, { label: "", url: "" }])}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange([...ctas, { label: "", url: "", icon: null }])}
+          >
             <Plus />
             Add button
           </Button>
@@ -866,7 +905,7 @@ export function DesignEditorPage() {
       // A half-typed button or logo URL would fail validation; preview the rest.
       const previewable = {
         ...settings,
-        content: { ...settings.content, ctas: settings.content.ctas.filter(isCompleteCta) },
+        content: { ...settings.content, ctas: previewableCtas(settings.content.ctas) },
         logo: logoProblem(settings.logo) ? { ...settings.logo, source: "none" as const } : settings.logo,
       };
       const source = previewSource === SAMPLE ? undefined : previewSource;
@@ -1195,6 +1234,21 @@ export function DesignEditorPage() {
                   onChange={(sourceStyle) => update((c) => ({ ...c, buttons: { ...c.buttons, sourceStyle } }))}
                 />
               </div>
+            ) : null}
+            {content.sourceButtons.enabled ? (
+              <SettingRow
+                label="Show each app's icon"
+                description="The Plex, Jellyfin or RomM icon before the words, for apps LatestArr has one for."
+                htmlFor="design-source-button-icons"
+                className="py-1"
+                control={
+                  <Switch
+                    id="design-source-button-icons"
+                    checked={content.sourceButtons.icons}
+                    onCheckedChange={(icons) => setContent({ sourceButtons: { ...content.sourceButtons, icons } })}
+                  />
+                }
+              />
             ) : null}
           </Group>
           <Group title="Look of all buttons">

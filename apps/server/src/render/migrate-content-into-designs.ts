@@ -15,7 +15,7 @@ function contentOf(newsletter: Newsletter): Content {
     ...DEFAULT_DESIGN_SETTINGS.content,
     intro: newsletter.introText?.trim() ?? "",
     footerNote: newsletter.footerNote?.trim() ?? "",
-    ctas: newsletter.ctas ?? [],
+    ctas: (newsletter.ctas ?? []).map((cta) => ({ ...cta, icon: null })),
   };
 }
 

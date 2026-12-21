@@ -20,6 +20,49 @@ export type DesignSummaryLength = "short" | "medium" | "long";
 export interface DesignCta {
   label: string;
   url: string;
+  /** A built-in icon's name, an image's address, or null for none (#403).
+   *  "" while an image address is still to be typed. */
+  icon?: string | null;
+}
+
+// The built-in button icons (#403). Keep the names in step with
+// apps/server/src/render/button-icon-art.ts, which draws them in the email.
+export const BUTTON_APP_ICONS = [
+  { name: "plex", label: "Plex" },
+  { name: "jellyfin", label: "Jellyfin" },
+  { name: "emby", label: "Emby" },
+  { name: "audiobookshelf", label: "Audiobookshelf" },
+  { name: "booklore", label: "BookLore" },
+  { name: "bookorbit", label: "BookOrbit" },
+  { name: "grimmory", label: "Grimmory" },
+  { name: "romm", label: "RomM" },
+  { name: "tautulli", label: "Tautulli" },
+] as const;
+
+export const BUTTON_SYMBOL_ICONS = [
+  { name: "play", label: "Play" },
+  { name: "film", label: "Film" },
+  { name: "tv", label: "TV" },
+  { name: "book", label: "Book" },
+  { name: "headphones", label: "Headphones" },
+  { name: "music", label: "Music" },
+  { name: "gamepad", label: "Game controller" },
+  { name: "calendar", label: "Calendar" },
+  { name: "message", label: "Message" },
+  { name: "heart", label: "Heart" },
+  { name: "star", label: "Star" },
+  { name: "gift", label: "Gift" },
+  { name: "download", label: "Download" },
+  { name: "link", label: "Link" },
+  { name: "info", label: "Info" },
+] as const;
+
+const BUTTON_ICON_NAMES: ReadonlySet<string> = new Set(
+  [...BUTTON_APP_ICONS, ...BUTTON_SYMBOL_ICONS].map((icon) => icon.name),
+);
+
+export function isBuiltInButtonIcon(icon: string | null | undefined): boolean {
+  return Boolean(icon) && BUTTON_ICON_NAMES.has(icon!);
 }
 
 export const MAX_DESIGN_CTAS = 4;
@@ -78,7 +121,8 @@ export interface DesignContent {
   ctas: DesignCta[];
   ctaPlacement: DesignCtaPlacement;
   // "Watch on Plex"-style buttons for linked sources with a public URL.
-  sourceButtons: { enabled: boolean; placement: DesignSourceButtonPlacement };
+  /** `icons`: each app's icon on its button (#403). */
+  sourceButtons: { enabled: boolean; placement: DesignSourceButtonPlacement; icons: boolean };
   notice: DesignNotice;
 }
 
@@ -206,7 +250,7 @@ export const DEFAULT_DESIGN_SETTINGS: DesignSettings = {
     footerAlign: "left",
     ctas: [],
     ctaPlacement: "afterIntro",
-    sourceButtons: { enabled: true, placement: "end" },
+    sourceButtons: { enabled: true, placement: "end", icons: false },
     notice: { type: "info", title: "", body: "", placement: "afterIntro" },
   },
   wording: {
@@ -266,10 +310,25 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
-// A button is saved only with a label and a full http(s) link; the server
-// rejects anything else.
+// What's wrong with a button's icon, if anything: an image address must
+// be a full http(s) one.
+export function ctaIconProblem(icon: string | null | undefined): string | null {
+  if (icon === null || icon === undefined || isBuiltInButtonIcon(icon) || isHttpUrl(icon)) return null;
+  return "Add the icon's image address, starting with https://, or pick another icon.";
+}
+
+// A button is saved only with a label, a full http(s) link and a usable
+// icon (or none); the server rejects anything else.
 export function isCompleteCta(cta: DesignCta): boolean {
-  return Boolean(cta.label.trim()) && isHttpUrl(cta.url);
+  return Boolean(cta.label.trim()) && isHttpUrl(cta.url) && ctaIconProblem(cta.icon) === null;
+}
+
+// The buttons a preview can show: those with a label and a link, less any
+// icon that isn't ready yet.
+export function previewableCtas(ctas: DesignCta[]): DesignCta[] {
+  return ctas
+    .filter((cta) => Boolean(cta.label.trim()) && isHttpUrl(cta.url))
+    .map((cta) => (ctaIconProblem(cta.icon) ? { ...cta, icon: null } : cta));
 }
 
 // What's wrong with the logo options, if anything, as the server would

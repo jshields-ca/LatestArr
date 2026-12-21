@@ -140,7 +140,7 @@ If you'd like to support development, [GitHub Sponsors](https://github.com/spons
 
 LatestArr is licensed under the [GNU General Public License v3.0](LICENSE). It's a copyleft license: if you distribute a modified version of LatestArr (including as a fork, or a hosted service that distributes the code), your version must also be licensed under GPLv3 with its source available. Third-party dependencies under permissive licenses (such as MIT) are used as libraries and don't change that for LatestArr's own code.
 
-The Sources page's service logos (Tautulli, Plex, Jellyfin, Emby, BookLore, BookOrbit, Grimmory, Audiobookshelf, RomM) are bundled from [selfh.st/icons](https://selfh.st/icons) under [CC BY 4.0](https://github.com/selfhst/icons/blob/main/LICENSE). See [`apps/web/src/assets/logos/NOTICE.md`](apps/web/src/assets/logos/NOTICE.md) for per-file attribution. Each logo is a trademark of its project, used only to identify that source, not to imply endorsement.
+The service logos (Tautulli, Plex, Jellyfin, Emby, BookLore, BookOrbit, Grimmory, Audiobookshelf, RomM), shown on the Sources page and available as button icons in emails, are bundled from [selfh.st/icons](https://selfh.st/icons) under [CC BY 4.0](https://github.com/selfhst/icons/blob/main/LICENSE). See [`apps/web/src/assets/logos/NOTICE.md`](apps/web/src/assets/logos/NOTICE.md) for per-file attribution. Each logo is a trademark of its project, used only to identify that source, not to imply endorsement. The symbol icons for buttons are drawn from [Lucide](https://lucide.dev) (ISC License).
 
 ---
 

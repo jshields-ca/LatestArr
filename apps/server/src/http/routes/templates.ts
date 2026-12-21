@@ -3,6 +3,7 @@ import { type Db, designImages, newsletters, sourceConnections, templates } from
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { resolveButtonIcons } from "../../pipeline/button-icons.js";
 import {
   cleanImage,
   MAX_UPLOAD_BYTES,
@@ -18,7 +19,7 @@ import {
 } from "../../pipeline/run-newsletter.js";
 import { checkCodeTemplate, type CodeCheck } from "../../render/code-template.js";
 import { buildDesignMjml, designSettingsSchema, parseDesignSettings } from "../../render/design.js";
-import { renderDesignSample } from "../../render/design-sample.js";
+import { renderDesignSample, sampleSourceButtons } from "../../render/design-sample.js";
 import { changedFields } from "../log-fields.js";
 import { requireAuth } from "../require-auth.js";
 import { parseBody } from "../validate.js";
@@ -115,13 +116,17 @@ export function registerTemplateRoutes(app: FastifyInstance, db: Db): void {
           })
           .from(sourceConnections);
         const logo = await resolveLogo(db, settings, { fetchUrls: false, log: request.log });
-        const html = await renderDesignSample(
-          settings,
-          mjml,
-          sources.map((source) => ({ ...source, kinds: getAdapter(source.kind)?.capabilities.supportsMediaKinds ?? [] })),
-          logo.logo,
-        );
-        return reply.send({ subject: "Sample newsletter", html: inlineAttachments(html, logo.attachments), items: [], warnings });
+        const withKinds = sources.map((source) => ({
+          ...source,
+          kinds: getAdapter(source.kind)?.capabilities.supportsMediaKinds ?? [],
+        }));
+        const buttons = await resolveButtonIcons(settings, sampleSourceButtons(withKinds), {
+          fetchUrls: false,
+          log: request.log,
+        });
+        const html = await renderDesignSample(settings, mjml, withKinds, logo.logo, buttons);
+        const attachments = [...logo.attachments, ...buttons.attachments];
+        return reply.send({ subject: "Sample newsletter", html: inlineAttachments(html, attachments), items: [], warnings });
       }
       try {
         const preview = await previewNewsletter(db, newsletterId, { log: request.log, design: { settings, mjml } });

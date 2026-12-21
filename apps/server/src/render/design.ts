@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { APP_ICONS, SYMBOL_ICONS } from "./button-icon-art.js";
 import { EMAIL_FONTS, type EmailFont } from "./email-fonts.js";
 import { buildWording, SECTION_NAME_KEYS, type SectionNameKey } from "./wording.js";
 
@@ -33,6 +34,16 @@ const httpUrl = z.url({ protocol: /^https?$/ }).max(2000);
 // A logo's width in the email, in px. The card's content is about 550 px wide.
 export const LOGO_MIN_WIDTH = 40;
 export const LOGO_MAX_WIDTH = 550;
+
+// A button's icon (#403): a built-in one by name (an app's icon, or a
+// symbol drawn in the button's text colour), or the address of an image.
+export const BUTTON_ICON_NAMES = [...Object.keys(APP_ICONS), ...Object.keys(SYMBOL_ICONS)] as [string, ...string[]];
+const buttonIcon = z
+  .union([z.enum(BUTTON_ICON_NAMES), z.url({ protocol: /^https?$/ }).max(2000)], {
+    error: "Pick one of the icons, or give the address of a PNG, JPEG or GIF image",
+  })
+  .nullable()
+  .default(null);
 
 // A section's own name (#390). Free text that ends up in the email, so
 // it's escaped there like any other value; blank keeps the default.
@@ -158,7 +169,13 @@ export const designSettingsSchema = z.object({
       // A handful of quick links (Plex app, "browse the library"), not a
       // general-purpose link list.
       ctas: z
-        .array(z.object({ label: z.string().trim().min(1).max(40), url: z.url({ protocol: /^https?$/ }) }))
+        .array(
+          z.object({
+            label: z.string().trim().min(1).max(40),
+            url: z.url({ protocol: /^https?$/ }),
+            icon: buttonIcon,
+          }),
+        )
         .max(4)
         .default([]),
       // Where those buttons go: above or below the intro, or at the end.
@@ -179,6 +196,9 @@ export const designSettingsSchema = z.object({
         .object({
           enabled: z.boolean().default(true),
           placement: z.enum(["top", "sections", "end"]).default("end"),
+          // Each app's icon on its button (#403). Off unless chosen, so
+          // existing emails don't change on upgrade.
+          icons: z.boolean().default(false),
         })
         .prefault({}),
     })
@@ -216,7 +236,9 @@ export function designContentVariables(settings: DesignSettings) {
   return {
     introText: intro || undefined,
     footerNote: footerNote || undefined,
-    ctas,
+    // Without icons: pipeline/button-icons.ts turns a button's icon into
+    // the image the template shows, and replaces these.
+    ctas: ctas.map(({ label, url }) => ({ label, url })),
     notice: notice.title || notice.body ? { type: notice.type, title: notice.title, body: notice.body } : undefined,
     noteLinkColor: settings.colors.link ?? settings.colors.accent,
     noticeLinkColor: notice.title || notice.body ? noticeColours(notice.type, paletteFor(settings)).link : undefined,
@@ -312,6 +334,14 @@ function paletteFor(settings: DesignSettings): Palette {
     // background, but from the bubbles' own text colour.
     countBorder: settings.colors.countText ? mix(countText, background, 0.8) : border,
   };
+}
+
+/** The colour a symbol icon is drawn in on each kind of button: the
+ *  button's text colour, which is the button colour on an outlined one. */
+export function buttonIconColours(settings: DesignSettings): { own: string; source: string } {
+  const p = paletteFor(settings);
+  const textOn = (style: DesignSettings["buttons"]["style"]) => (style === "outline" ? p.buttonBackground : p.buttonText);
+  return { own: textOn(settings.buttons.style), source: textOn(settings.buttons.sourceStyle) };
 }
 
 function isLight(hex: string): boolean {
@@ -659,6 +689,11 @@ const BUTTON_SIZE: Record<ButtonLook["size"], { padding: [number, number]; fontS
   small: { padding: [7, 14], fontSize: "13px" },
 };
 
+// A button's icon (#403), when it has one: a small image before the label,
+// 16px tall. Width and height are both set, which Outlook needs to size it.
+export const BUTTON_ICON_MARKUP =
+  '{{#if icon}}<img src="{{icon.src}}" width="{{icon.width}}" height="16" alt="" style="display:inline-block;width:{{icon.width}}px;height:16px;border:0;margin:0 7px 0 0;vertical-align:-3px;" />{{/if}}';
+
 // A button for the current {label, url}: filled in the button colour, or
 // outlined in it. The design's own buttons follow `style`; "Watch on
 // Plex"-style source buttons follow `sourceStyle`. Both follow the design's
@@ -682,7 +717,7 @@ function button(p: Palette, font: string, kind: "primary" | "secondary", look: B
           align="left"
           padding-top="0"
           padding-bottom="8px"
-        >{{label}}</mj-button>`;
+        >${BUTTON_ICON_MARKUP}{{label}}</mj-button>`;
 }
 
 // "Nothing new this time" and a "Browse movies" button in the design's own

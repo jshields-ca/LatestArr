@@ -11,6 +11,8 @@ export interface SourceButton {
   /** The label under one kind's section, where the verb fits what's there:
    *  "Listen on BookOrbit" under Audiobooks, "Read on BookOrbit" under Books. */
   labelsByKind?: Record<string, string>;
+  /** The app's built-in icon (#403), for designs that show them. */
+  iconName?: string;
 }
 
 export interface SourceButtonInput {
@@ -42,6 +44,20 @@ const SERVICES: Record<string, { verb: string; service: string }> = {
   audiobookshelf: { verb: "Listen on", service: "Audiobookshelf" },
   romm: { verb: "Play on", service: "RomM" },
   pley: { verb: "Watch on", service: "Pley" },
+};
+
+// The app icon each kind of source's button can show (#403). A Tautulli
+// source's button goes to Plex, so it gets Plex's. Pley has no icon yet.
+const ICON_BY_KIND: Record<string, string> = {
+  plex: "plex",
+  tautulli: "plex",
+  jellyfin: "jellyfin",
+  emby: "emby",
+  booklore: "booklore",
+  bookorbit: "bookorbit",
+  grimmory: "grimmory",
+  audiobookshelf: "audiobookshelf",
+  romm: "romm",
 };
 
 // The verb for a section, so a source with several kinds reads right in each.
@@ -91,6 +107,13 @@ export function buildSourceButtons(sources: SourceButtonInput[]): SourceButton[]
           source.kinds.map((kind) => [kind, `${VERB_BY_KIND[kind] ?? known.verb} ${named ? source.name : known.service}`]),
         )
       : undefined;
-    return { label: distinct, url: source.publicUrl, kinds: source.kinds, ...(labelsByKind && { labelsByKind }) };
+    const iconName = ICON_BY_KIND[source.kind];
+    return {
+      label: distinct,
+      url: source.publicUrl,
+      kinds: source.kinds,
+      ...(labelsByKind && { labelsByKind }),
+      ...(iconName && { iconName }),
+    };
   });
 }
