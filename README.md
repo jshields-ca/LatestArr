@@ -95,7 +95,7 @@ This repository keeps the technical reference alongside the code: [`docs/self-ho
 
 - **Pre-1.0.** Usable today, with rough edges and occasional breaking changes. Back up before updating.
 - **Limited real-world testing.** Testing so far is the maintainer's own setup; the 🧪 sources above still need testers.
-- **Known gaps:** Gmail's mobile apps apply their own dark mode.
+- **Known gaps:** Gmail's phone apps ignore an email's own dark mode and recolour it themselves. The Default design stays readable there. A custom design with light text on a dark background can be turned light, and a dark logo on a transparent background can disappear; the design editor warns about both.
 
 ## How it's built
 

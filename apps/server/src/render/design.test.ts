@@ -53,6 +53,28 @@ describe("footer", () => {
   });
 });
 
+// #499: dates and the footer must read at 4.5:1 (WCAG AA).
+describe("faintest text", () => {
+  it("uses Secondary text on Default, whose faded shade was 3.5:1", async () => {
+    const html = await render(design({}));
+    expect(html).not.toContain("#9c8290");
+    expect(html).toContain(`<div style="font-size:12px;color:${DEFAULT_DESIGN_SETTINGS.colors.muted};margin-top:6px;">Added Jan 15</div>`);
+  });
+
+  it("keeps the faded shade when it still reads at 4.5:1", async () => {
+    // Black faded 30% towards white is #4d4d4d, about 8:1.
+    const html = await render(design({ colors: { muted: "#000000", background: "#ffffff" } }));
+    expect(html).toContain('<div style="font-size:12px;color:#4d4d4d;margin-top:6px;">Added Jan 15</div>');
+    expect(html).toContain('[style*="color:#4d4d4d"]');
+  });
+
+  it("falls back to Secondary text when the faded shade wouldn't", async () => {
+    // #767676 is 4.5:1 on white; faded it isn't.
+    const html = await render(design({ colors: { muted: "#767676", background: "#ffffff" } }));
+    expect(html).toContain('<div style="font-size:12px;color:#767676;margin-top:6px;">Added Jan 15</div>');
+  });
+});
+
 describe("items shown", () => {
   const many = Array.from({ length: 130 }, (_, n) => item({ title: `Movie number ${n}` }));
   const shown = (html: string) => (html.match(/Movie number \d+/g) ?? []).filter((title, i, all) => all.indexOf(title) === i).length;
@@ -138,7 +160,7 @@ describe("buildDesignMjml", () => {
     expect(html).not.toContain("https://img.example/m.jpg");
     expect(html).not.toContain("Movie overview.");
     expect(html).not.toContain("Ebook");
-    expect(html).not.toContain("Added January 15, 2026");
+    expect(html).not.toContain("Added Jan 15");
     expect(html).toContain("A Book");
   });
 
@@ -379,8 +401,8 @@ describe("buildDesignMjml", () => {
       const settings = design({ wording: { dateOrder: "dayFirst" } });
       const html = await renderWith(settings, { items: [movie] });
       expect(html).toContain("13 – 20 Jan 2026");
-      expect(html).toContain("15 January 2026");
-      expect(html).not.toContain("January 15, 2026");
+      expect(html).toContain("Added 15 Jan<");
+      expect(html).not.toContain("Jan 15");
     });
   });
 

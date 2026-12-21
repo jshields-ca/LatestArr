@@ -51,6 +51,12 @@ export function formatShortDate(date: Date, timeZone?: string, order: DateOrder 
   return order === "dayFirst" ? `${p.day} ${p.monthShort}` : `${p.monthShort} ${p.day}`;
 }
 
+/** "Sep 29, 2026", or "29 Sep 2026" */
+export function formatMediumDate(date: Date, timeZone?: string, order: DateOrder = "monthFirst"): string {
+  const p = partsOf(date, safeTimeZone(timeZone));
+  return order === "dayFirst" ? `${p.day} ${p.monthShort} ${p.year}` : `${p.monthShort} ${p.day}, ${p.year}`;
+}
+
 /** "September" and "2026" */
 export function monthAndYear(date: Date, timeZone?: string): { month: string; year: string } {
   const p = partsOf(date, safeTimeZone(timeZone));

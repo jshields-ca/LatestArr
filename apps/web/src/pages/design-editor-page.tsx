@@ -1217,7 +1217,7 @@ export function DesignEditorPage() {
               </div>
               <p className="text-xs text-muted-foreground">
                 {isDarkBackground(settings.colors.background)
-                  ? "This design is already dark, so email apps in dark mode show it as it is. Light and Dark previews look the same."
+                  ? "This design is already dark, so email apps in dark mode show it as it is. Light and Dark previews look the same. Gmail's iPhone app may still turn it light, with dark text in place of light, so send yourself a test there before relying on it."
                   : "Email apps in dark mode show a dark version worked out from these colours, with Text as the background and Background as the text. Switch the preview to Dark to check it."}
               </p>
               <details className="group/more rounded-md border border-border px-3 py-2" open={customTextColours > 0}>

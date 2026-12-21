@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ApiError, designImageUrl, MAX_DESIGN_IMAGE_BYTES, uploadDesignImage } from "@/lib/api";
 import { type DesignLogo, type DesignTextAlign, LOGO_MAX_WIDTH, LOGO_MIN_WIDTH, logoProblem } from "@/lib/design";
+import { useDarkOnTransparent } from "@/lib/logo-tone";
 import { cn } from "@/lib/utils";
 
 const SOURCES: { value: DesignLogo["source"]; label: string }[] = [
@@ -166,6 +167,10 @@ export function DesignLogoFields({
 }) {
   const set = <K extends keyof DesignLogo>(key: K, value: DesignLogo[K]) => onChange({ ...logo, [key]: value });
   const problem = logoProblem(logo);
+  const lightLogo =
+    logo.source === "upload" ? (logo.imageId ? designImageUrl(logo.imageId) : null) : logo.source === "url" ? logo.url : null;
+  const hasDarkVersion = logo.source === "upload" ? Boolean(logo.darkImageId) : logo.source === "url" && Boolean(logo.darkUrl);
+  const darkOnClear = useDarkOnTransparent(hasDarkVersion ? null : lightLogo);
 
   return (
     <div className="flex flex-col gap-3">
@@ -245,10 +250,21 @@ export function DesignLogoFields({
 
       {logo.source !== "none" ? (
         <>
-          <p className="text-xs text-muted-foreground">
-            A dark mode version helps a logo with dark lettering on a transparent background, which disappears on dark
-            backgrounds. Switch the preview to Dark to check.
-          </p>
+          {darkOnClear ? (
+            <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+              <p className="font-medium">This logo may disappear in dark mode.</p>
+              <p className="mt-1">
+                It looks like dark lettering on a transparent background. Add a dark mode version for email apps that
+                use one. Gmail&apos;s phone apps darken the background but never swap the image, so a thin light
+                outline around the lettering keeps it visible there too.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              A dark mode version helps a logo with dark lettering on a transparent background, which disappears on dark
+              backgrounds. Switch the preview to Dark to check.
+            </p>
+          )}
           <UrlField
             id="design-logo-link"
             label="Link to (optional)"

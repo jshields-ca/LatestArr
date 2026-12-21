@@ -25,7 +25,7 @@ describe("renderDefaultNewsletterHtml", () => {
     expect(html).toContain("Some Movie");
     expect(html).toContain("A subtitle");
     expect(html).toContain("An overview.");
-    expect(html).toContain("Added January 15, 2026");
+    expect(html).toContain("Added Jan 15<");
     expect(html).toContain("Sent by LatestArr on January 20, 2026");
   });
 
@@ -190,6 +190,7 @@ describe("renderDefaultNewsletterHtml", () => {
     expect(html).not.toContain("undefined");
   });
 
+  // Short, so the line fits a phone without wrapping mid-date (#499).
   it("shows both the added date and a formatted release date when present", async () => {
     const html = await renderDefaultNewsletterHtml({
       newsletterName: "Weekly Digest",
@@ -197,8 +198,7 @@ describe("renderDefaultNewsletterHtml", () => {
       generatedAt: new Date("2026-01-20T12:00:00Z"),
     });
 
-    expect(html).toContain("Added January 15, 2026");
-    expect(html).toContain("Released May 1, 2020");
+    expect(html).toContain("Added Jan 15 · Out May 1, 2020<");
   });
 
   it("does not fall back to the old bare list markup", async () => {

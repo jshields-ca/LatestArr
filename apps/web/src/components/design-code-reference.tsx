@@ -87,6 +87,7 @@ export function DesignCodeReference() {
         </Entry>
         <Entry code="{{posterUrl}} {{externalUrl}}">Poster or cover image, and a link to the item.</Entry>
         <Entry code="{{addedAtFormatted}} {{releaseDateFormatted}}">When it was added and released.</Entry>
+        <Entry code="{{addedAtShort}} {{releaseDateShort}}">The same dates, shorter: Dec 20 and Jun 4, 2026.</Entry>
         <Entry code="{{genres}} {{rating}} {{runtimeFormatted}}">Genres, rating like 8.1/10, and runtime like 1h 45m.</Entry>
         <Entry code="{{pageCount}} {{durationFormatted}} {{platform}} {{trackCount}}">
           Book pages, audiobook or podcast episode length, game platform, an album&apos;s number of tracks.
