@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { contrastRatio, contrastWarnings, effectiveColour, isDarkBackground, mix, parseHexColour } from "./colour";
+import { contrastRatio, contrastWarnings, effectiveColour, hexToHsv, hsvToHex, isDarkBackground, mix, parseHexColour } from "./colour";
 import { DEFAULT_DESIGN_SETTINGS, type DesignSettings } from "./design";
 
 function settings(overrides: Partial<DesignSettings["colors"]>, buttons?: Partial<DesignSettings["buttons"]>): DesignSettings {
@@ -89,5 +89,21 @@ describe("colour helpers", () => {
   it("checks only button text when every button is filled", () => {
     const warnings = contrastWarnings(settings({ buttonBackground: "#ffff00" }, { sourceStyle: "filled" }));
     expect(warnings.map((warning) => warning.label)).toEqual(["Button text on the button colour"]);
+  });
+});
+
+describe("hexToHsv and hsvToHex", () => {
+  it("round-trips colours", () => {
+    for (const hex of ["#c31d4c", "#ffffff", "#000000", "#7c5a68", "#2f5fb8", "#00ff00", "#123456"]) {
+      expect(hsvToHex(hexToHsv(hex))).toBe(hex);
+    }
+  });
+
+  it("reads hue, saturation and brightness", () => {
+    expect(hexToHsv("#ff0000")).toEqual({ h: 0, s: 1, v: 1 });
+    expect(hexToHsv("#0000ff")).toEqual({ h: 240, s: 1, v: 1 });
+    expect(hexToHsv("#808080")).toMatchObject({ s: 0 });
+    expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe("#00ff00");
+    expect(hsvToHex({ h: 360, s: 1, v: 1 })).toBe("#ff0000");
   });
 });

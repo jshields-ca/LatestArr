@@ -19,7 +19,8 @@ const DATE_ORDERS: { value: DesignDateOrder; label: string }[] = [
 
 export function wordingSummary(wording: DesignWording): string {
   const renamed = DEFAULT_SECTION_NAMES.filter(({ key }) => wording.sectionNames[key].plural.trim()).length;
-  const date = DATE_ORDERS.find((order) => order.value === wording.dateOrder)!.label;
+  // The style, not a date: "September 29, 2026" read as the date of something.
+  const date = `Dates: ${wording.dateOrder === "dayFirst" ? "29 Sep 2026" : "Sep 29, 2026"} style`;
   return renamed ? `${date}, ${renamed} renamed` : date;
 }
 
