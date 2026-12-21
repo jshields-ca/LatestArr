@@ -1,8 +1,28 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, Code, Eye, Loader2, Plus, Save, SlidersHorizontal, X } from "lucide-react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Bold,
+  ChevronRight,
+  Code,
+  Eye,
+  Italic,
+  Link as LinkIcon,
+  List,
+  Loader2,
+  Plus,
+  Save,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 
+import { ColourField, type ContrastPair, type PaletteColour } from "@/components/colour-field";
 import { DesignCodeReference } from "@/components/design-code-reference";
 import { DesignWordingFields, wordingSummary } from "@/components/design-wording-fields";
 import { DesignLogoFields } from "@/components/design-logo-fields";
@@ -15,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { SettingRow } from "@/components/ui/setting-row";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/use-toast";
 import {
@@ -37,7 +58,6 @@ import {
   isBlue,
   isDarkBackground,
   MIN_CONTRAST,
-  parseHexColour,
   topEdgeColours,
 } from "@/lib/colour";
 import {
@@ -123,8 +143,51 @@ const TEXT_ALIGNS: { value: DesignTextAlign; label: string }[] = [
   { value: "right", label: "Right" },
 ];
 
-// The Intro or Footer note: Markdown text, with its alignment when the
-// design's options build the layout (a code design places it itself).
+// One line for every text box in the Text panel, rather than under each.
+const FORMAT_HINT_ID = "design-format-hint";
+
+type Format = "bold" | "italic" | "link" | "list";
+
+// The Markdown a toolbar button adds around the selection, and what's
+// selected after: the word to type over, or the link's address.
+function applyFormat(text: string, start: number, end: number, format: Format): { text: string; start: number; end: number } {
+  const selected = text.slice(start, end);
+  if (format === "list") {
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const block = text.slice(lineStart, end);
+    const listed = block
+      .split("\n")
+      .map((line) => (/^\s*(-|\d+\.)\s/.test(line) ? line : `- ${line}`))
+      .join("\n");
+    return { text: text.slice(0, lineStart) + listed + text.slice(end), start: lineStart + listed.length, end: lineStart + listed.length };
+  }
+  if (format === "link") {
+    const label = selected || "link text";
+    const inserted = `[${label}](https://)`;
+    const url = start + label.length + 3;
+    return { text: text.slice(0, start) + inserted + text.slice(end), start: url, end: url + "https://".length };
+  }
+  const mark = format === "bold" ? "**" : "*";
+  const word = selected || (format === "bold" ? "bold text" : "italic text");
+  return {
+    text: text.slice(0, start) + mark + word + mark + text.slice(end),
+    start: start + mark.length,
+    end: start + mark.length + word.length,
+  };
+}
+
+const FORMAT_BUTTONS: { format: Format; label: string; shortcut?: string; Icon: typeof Bold }[] = [
+  { format: "bold", label: "Bold", shortcut: "b", Icon: Bold },
+  { format: "italic", label: "Italic", shortcut: "i", Icon: Italic },
+  { format: "link", label: "Link", shortcut: "k", Icon: LinkIcon },
+  { format: "list", label: "List", Icon: List },
+];
+
+const ALIGN_ICONS: Record<DesignTextAlign, typeof AlignLeft> = { left: AlignLeft, center: AlignCenter, right: AlignRight };
+
+// The Intro, Notice text or Footer note: Markdown text with a small
+// toolbar (#498), and its alignment beside the formatting when the design's
+// options build the layout (a code design places it itself).
 function NoteField({
   id,
   label,
@@ -146,37 +209,85 @@ function NoteField({
   onChange: (value: string) => void;
   onAlignChange: (align: DesignTextAlign) => void;
 }) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const name = label.replace(" (optional)", "");
+
+  function format(kind: Format) {
+    const box = area.current;
+    if (!box) return;
+    const next = applyFormat(value, box.selectionStart, box.selectionEnd, kind);
+    if (maxLength && next.text.length > maxLength) return;
+    onChange(next.text);
+    requestAnimationFrame(() => {
+      box.focus();
+      box.setSelectionRange(next.start, next.end);
+    });
+  }
+
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-end justify-between gap-2">
-        <Label htmlFor={id}>{label}</Label>
-        {showAlign ? (
-          <Select
-            aria-label={`${label.replace(" (optional)", "")} alignment`}
-            value={align}
-            onChange={(e) => onAlignChange(e.target.value as DesignTextAlign)}
-            className="h-8 w-28"
-          >
-            {TEXT_ALIGNS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
+      <Label htmlFor={id}>{label}</Label>
+      <div className="rounded-md border border-input focus-within:ring-2 focus-within:ring-ring">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-input px-1 py-0.5">
+          <div role="group" aria-label={`${name} formatting`} className="flex items-center gap-0.5">
+            {FORMAT_BUTTONS.map(({ format: kind, label: buttonLabel, shortcut, Icon }) => (
+              <Button
+                key={kind}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                aria-label={`${buttonLabel}${shortcut ? ` (Ctrl+${shortcut.toUpperCase()})` : ""}`}
+                title={`${buttonLabel}${shortcut ? ` (Ctrl+${shortcut.toUpperCase()})` : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => format(kind)}
+              >
+                <Icon />
+              </Button>
             ))}
-          </Select>
-        ) : null}
+          </div>
+          {showAlign ? (
+            <div role="group" aria-label={`${name} alignment`} className="ml-auto flex items-center gap-0.5 border-l border-input pl-1">
+              {TEXT_ALIGNS.map((option) => {
+                const Icon = ALIGN_ICONS[option.value];
+                return (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    variant={align === option.value ? "secondary" : "ghost"}
+                    size="icon"
+                    className="size-7"
+                    aria-label={`Align ${option.label.toLowerCase()}`}
+                    aria-pressed={align === option.value}
+                    title={`Align ${option.label.toLowerCase()}`}
+                    onClick={() => onAlignChange(option.value)}
+                  >
+                    <Icon />
+                  </Button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        <Textarea
+          ref={area}
+          id={id}
+          rows={3}
+          placeholder={placeholder}
+          value={value}
+          maxLength={maxLength}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+            const match = FORMAT_BUTTONS.find((button) => button.shortcut === e.key.toLowerCase());
+            if (!match) return;
+            e.preventDefault();
+            format(match.format);
+          }}
+          aria-describedby={FORMAT_HINT_ID}
+          className="rounded-t-none border-0 focus-visible:ring-0 focus-visible:ring-offset-0"
+        />
       </div>
-      <Textarea
-        id={id}
-        rows={3}
-        placeholder={placeholder}
-        value={value}
-        maxLength={maxLength}
-        onChange={(e) => onChange(e.target.value)}
-        aria-describedby={`${id}-hint`}
-      />
-      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-        Supports **bold**, *italic*, [link text](https://example.com), and lists starting with - or 1.
-      </p>
     </div>
   );
 }
@@ -217,6 +328,21 @@ const LOGO_SUMMARY: Record<DesignSettings["logo"]["source"], string> = {
 function listOrNone(parts: (string | false | 0)[]): string {
   const set = parts.filter(Boolean);
   return set.length > 0 ? set.join(", ") : "None";
+}
+
+// The sample preview's date range: the 7 days up to today, in the
+// design's date order, like formatPeriod in the server's render/dates.ts.
+function periodExample(order: DesignSettings["wording"]["dateOrder"], today = new Date()): string {
+  const start = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const month = (date: Date) => date.toLocaleString("en-US", { month: "short" });
+  const [d1, d2, y1, y2] = [start.getDate(), today.getDate(), start.getFullYear(), today.getFullYear()];
+  const sameMonth = month(start) === month(today);
+  if (order === "dayFirst") {
+    if (y1 !== y2) return `${d1} ${month(start)} ${y1} – ${d2} ${month(today)} ${y2}`;
+    return sameMonth ? `${d1} – ${d2} ${month(today)} ${y2}` : `${d1} ${month(start)} – ${d2} ${month(today)} ${y2}`;
+  }
+  if (y1 !== y2) return `${month(start)} ${d1}, ${y1} – ${month(today)} ${d2}, ${y2}`;
+  return sameMonth ? `${month(start)} ${d1} – ${d2}, ${y2}` : `${month(start)} ${d1} – ${month(today)} ${d2}, ${y2}`;
 }
 
 function fontLabel(font: string): string {
@@ -264,6 +390,15 @@ function Section({
 
 type NarrowView = "options" | "preview";
 
+// The design's options in three tabs (#498): 46 fields in one column made a
+// 5,400px page, with colours before anything about layout.
+type OptionsTab = "look" | "content" | "sections";
+const OPTIONS_TABS: { value: OptionsTab; label: string; description: string }[] = [
+  { value: "look", label: "Look", description: "Colours, font, logo, layout and buttons." },
+  { value: "content", label: "Content", description: "The intro, notice, footer note and wording." },
+  { value: "sections", label: "Sections", description: "What each item shows, and how sections are grouped and ordered." },
+];
+
 // Shown only below the two-column width: the editor's options and its
 // preview don't fit side by side on a phone, and stacked, the preview sat
 // under some 2,500px of options. It sticks under the app's header, so the
@@ -306,55 +441,14 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// A colour picker with its name, plus a box to type the hex value (#395):
-// some system pickers, like Windows', have no hex field. Six digits apply as
-// they're typed; a short form like #181 only on leaving the box, since it's
-// also the start of a longer one. Until then the last good colour stays.
-function ColourField({ id, label, value, note, onChange }: { id: string; label: string; value: string; note?: string; onChange: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  // A change from the picker (or a reset) replaces what's typed, unless
-  // it's the colour typed.
-  useEffect(() => setDraft((typed) => (parseHexColour(typed) === value ? typed : value)), [value]);
-  const invalid = parseHexColour(draft) === null;
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <input
-        id={id}
-        type="color"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="size-9 shrink-0 cursor-pointer rounded-md border border-input bg-background p-1"
-      />
-      <div className="flex min-w-0 flex-col gap-1">
-        <Label htmlFor={id}>{label}</Label>
-        <Input
-          aria-label={`${label} hex value`}
-          aria-invalid={invalid || undefined}
-          value={draft}
-          spellCheck={false}
-          maxLength={7}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            const colour = /^#?[0-9a-f]{6}$/i.test(e.target.value.trim()) ? parseHexColour(e.target.value) : null;
-            if (colour && colour !== value) onChange(colour);
-          }}
-          onBlur={() => {
-            const colour = parseHexColour(draft);
-            if (colour && colour !== value) onChange(colour);
-            setDraft(colour ?? value);
-          }}
-          className="h-7 w-24 font-mono text-xs"
-        />
-        {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
-      </div>
-    </div>
-  );
-}
-
 // `fallback` says what an unset colour follows; most follow the accent.
 type AccentColour = { key: AdvancedColour; label: string; fallback?: string };
 
-const TEXT_COLOURS: AccentColour[] = [
+// Colours worked out from the main four unless the design sets its own
+// (#293, #518), all in the Colours panel since #498.
+const DERIVED_COLOURS: AccentColour[] = [
+  { key: "buttonBackground", label: "Button colour" },
+  { key: "buttonText", label: "Button text", fallback: "White" },
   { key: "labelText", label: "Label text" },
   { key: "labelBackground", label: "Label background" },
   { key: "link", label: "Links" },
@@ -362,37 +456,81 @@ const TEXT_COLOURS: AccentColour[] = [
   { key: "countText", label: "Count text", fallback: "Follows Secondary text" },
   { key: "countBackground", label: "Count background", fallback: "Follows the page tint" },
 ];
-const BUTTON_COLOURS: AccentColour[] = [
-  { key: "buttonBackground", label: "Button colour" },
-  { key: "buttonText", label: "Button text" },
-];
 
-// Colours that otherwise follow the accent (#293), or for the counts,
-// Secondary text (#518). Each shows what it is now, and Reset puts it back
-// to following its default.
+// The colours every picker offers as swatches: the main four, then any the
+// design has set itself, each once.
+function designPalette(settings: DesignSettings): PaletteColour[] {
+  const { colors } = settings;
+  const named: PaletteColour[] = [
+    ...COLORS.map(({ key, label }) => ({ label, colour: colors[key].toLowerCase() })),
+    ...DERIVED_COLOURS.flatMap(({ key, label }) => {
+      const own = colors[key];
+      return own ? [{ label, colour: own.toLowerCase() }] : [];
+    }),
+    ...(["first", "second"] as const).flatMap((key) => {
+      const own = settings.topEdgeColors[key];
+      return own ? [{ label: "Top edge", colour: own.toLowerCase() }] : [];
+    }),
+  ];
+  return named.filter((entry, index) => named.findIndex((other) => other.colour === entry.colour) === index);
+}
+
+// What each colour is read against, for the contrast check beside it.
+function contrastFor(settings: DesignSettings, key: (typeof COLORS)[number]["key"] | AdvancedColour): ContrastPair | undefined {
+  const { colors } = settings;
+  const background: ContrastPair = { against: colors.background, againstLabel: "Background" };
+  switch (key) {
+    case "background":
+      return { against: colors.text, againstLabel: "Text" };
+    case "accent":
+    case "text":
+    case "muted":
+    case "link":
+      return background;
+    case "labelText":
+      return { against: effectiveColour(colors, "labelBackground"), againstLabel: "Label background" };
+    case "labelBackground":
+      return { against: effectiveColour(colors, "labelText"), againstLabel: "Label text" };
+    case "countText":
+      return { against: effectiveColour(colors, "countBackground"), againstLabel: "Count background" };
+    case "countBackground":
+      return { against: effectiveColour(colors, "countText"), againstLabel: "Count text" };
+    case "buttonText":
+      return { against: effectiveColour(colors, "buttonBackground"), againstLabel: "Button colour" };
+    case "buttonBackground":
+      return background;
+  }
+}
+
+// Colours that otherwise follow a main colour. Each shows what it is now,
+// and Reset puts it back to following its default.
 function AccentColours({
   colours,
-  colors,
+  settings,
   unused = {},
   onChange,
 }: {
   colours: AccentColour[];
-  colors: DesignSettings["colors"];
+  settings: DesignSettings;
   // Why a colour has no effect in this design, shown in place of its value.
   unused?: Partial<Record<AdvancedColour, string>>;
   onChange: (key: AdvancedColour, value: string | null) => void;
 }) {
+  const colors = settings.colors;
+  const palette = designPalette(settings);
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-3">
       {colours.map(({ key, label, fallback }) => {
         const own = colors[key];
         return (
-          <li key={key} className="flex items-center gap-1">
+          <li key={key} className="flex items-start gap-1">
             <ColourField
               id={`design-color-${key}`}
               label={label}
               value={effectiveColour(colors, key)}
-              note={unused[key] ?? (own ? undefined : (fallback ?? (key === "buttonText" ? "White" : "Follows the accent")))}
+              note={unused[key] ?? (own ? undefined : (fallback ?? "Follows the accent"))}
+              contrast={unused[key] ? undefined : contrastFor(settings, key)}
+              palette={palette}
               onChange={(value) => onChange(key, value)}
             />
             {own ? (
@@ -426,6 +564,7 @@ function TopEdgeColours({
   onChange: (key: "first" | "second", value: string | null) => void;
 }) {
   const shown = topEdgeColours(settings);
+  const palette = designPalette(settings);
   const fields: { key: "first" | "second"; label: string; fallback: string }[] =
     settings.topEdge === "airmail"
       ? [
@@ -438,16 +577,17 @@ function TopEdgeColours({
         ]
       : [{ key: "first", label: "Line colour", fallback: "Follows the accent" }];
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-3">
       {fields.map(({ key, label, fallback }) => {
         const own = settings.topEdgeColors[key];
         return (
-          <li key={key} className="flex items-center gap-1">
+          <li key={key} className="flex items-start gap-1">
             <ColourField
               id={`design-top-edge-${key}`}
               label={label}
               value={shown[key]}
               note={own ? undefined : fallback}
+              palette={palette}
               onChange={(value) => onChange(key, value)}
             />
             {own ? (
@@ -516,8 +656,8 @@ function ChoiceField<T extends string>({
 
 // Warns about colour pairs whose text would be hard to read (below WCAG
 // AA), without blocking anything: it's the designer's call.
-function ContrastNotes({ settings, buttons }: { settings: DesignSettings; buttons: boolean }) {
-  const warnings = contrastWarnings(settings).filter((warning) => warning.buttons === buttons);
+function ContrastNotes({ settings }: { settings: DesignSettings }) {
+  const warnings = contrastWarnings(settings);
   if (warnings.length === 0) return null;
   return (
     <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
@@ -677,6 +817,7 @@ export function DesignEditorPage() {
   // position: checking the preview and coming back lands on the option
   // being edited, not at the top of a long list.
   const [narrowView, setNarrowView] = useState<NarrowView>("options");
+  const [optionsTab, setOptionsTab] = useState<OptionsTab>("look");
   const scrollByView = useRef<Record<NarrowView, number>>({ options: 0, preview: 0 });
   const narrowViewShown = useRef(narrowView);
   function showNarrowView(next: NarrowView) {
@@ -870,7 +1011,10 @@ export function DesignEditorPage() {
   }
 
   const isDesign = mode === "design";
-  const customTextColours = TEXT_COLOURS.filter(({ key }) => settings.colors[key]).length;
+  const changedColours =
+    DERIVED_COLOURS.filter(({ key }) => settings.colors[key]).length +
+    (["first", "second"] as const).filter((key) => settings.topEdgeColors[key]).length;
+  const coloursSummary = changedColours > 0 ? `4 main, ${changedColours} changed` : "4 main";
   const shownDetails = DETAILS.filter(({ key }) => settings.show[key]).length;
   const setAccentColour = (key: AdvancedColour, value: string | null) =>
     update((c) => ({ ...c, colors: { ...c.colors, [key]: value } }));
@@ -912,6 +1056,10 @@ export function DesignEditorPage() {
       ])}
       defaultOpen
     >
+      <p id={FORMAT_HINT_ID} className="text-xs text-muted-foreground">
+        Format with the toolbar, or type **bold**, *italic*, [link text](https://example.com), and lists starting
+        with - or 1.
+      </p>
       <NoteField
         id="design-intro"
         label="Intro (optional)"
@@ -1066,20 +1214,94 @@ export function DesignEditorPage() {
                 onChange={(size) => update((c) => ({ ...c, buttons: { ...c.buttons, size } }))}
               />
             </div>
-            <AccentColours
-              colours={BUTTON_COLOURS}
-              colors={settings.colors}
-              unused={anyFilledButton ? {} : { buttonText: "Not used: every button is outlined" }}
-              onChange={setAccentColour}
-            />
             <p className="text-xs text-muted-foreground">
-              Filled buttons use both colours. Outlined buttons use Button colour for their text and border, and
-              ignore Button text. To fill the Where to watch buttons, set their Style to Filled.
+              Button colour and Button text are under Colours. To fill the Where to watch buttons, set their Style
+              to Filled.
             </p>
-            <ContrastNotes settings={settings} buttons />
           </Group>
         </>
       ) : null}
+    </Section>
+  );
+
+  const palette = designPalette(settings);
+  const coloursSection = (
+    <Section title="Colours" summary={coloursSummary} defaultOpen>
+      <Group title="Main colours">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+          {COLORS.map(({ key, label }) => (
+            <ColourField
+              key={key}
+              id={`design-color-${key}`}
+              label={label}
+              value={settings.colors[key]}
+              contrast={contrastFor(settings, key)}
+              palette={palette}
+              onChange={(value) => update((c) => ({ ...c, colors: { ...c.colors, [key]: value } }))}
+            />
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {isDarkBackground(settings.colors.background)
+            ? "This design is already dark, so email apps in dark mode show it as it is. Light and Dark previews look the same. Gmail's iPhone app may still turn it light, with dark text in place of light, so send yourself a test there before relying on it."
+            : "Email apps in dark mode show a dark version worked out from these colours, with Text as the background and Background as the text. Switch the preview to Dark to check it."}
+        </p>
+      </Group>
+      <Group title="Worked out from these">
+        <p className="text-xs text-muted-foreground">
+          Each follows a main colour until you change it. Filled buttons use Button colour and Button text; outlined
+          buttons use Button colour for their text and border.
+        </p>
+        <TopEdgeColours
+          settings={settings}
+          onChange={(key, value) => update((c) => ({ ...c, topEdgeColors: { ...c.topEdgeColors, [key]: value } }))}
+        />
+        <AccentColours
+          colours={DERIVED_COLOURS}
+          settings={settings}
+          unused={anyFilledButton ? {} : { buttonText: "Not used: every button is outlined" }}
+          onChange={setAccentColour}
+        />
+      </Group>
+      <ContrastNotes settings={settings} />
+    </Section>
+  );
+
+  const fontSection = (
+    <Section title="Font and top edge" summary={`${fontLabel(settings.font)}, ${TOP_EDGES.find((edge) => edge.value === settings.topEdge)?.label.toLowerCase()}`}>
+      <ChoiceField
+        id="design-font"
+        label="Font"
+        value={settings.font}
+        options={EMAIL_FONT_OPTIONS}
+        onChange={(font) => update((c) => ({ ...c, font }))}
+      />
+      <ChoiceField
+        id="design-top-edge"
+        label="Top edge"
+        value={settings.topEdge}
+        options={TOP_EDGES}
+        onChange={(topEdge) => update((c) => ({ ...c, topEdge }))}
+      />
+      <p className="text-xs text-muted-foreground">Its colours are under Colours.</p>
+    </Section>
+  );
+
+  const cssSection = (
+    <Section title="Custom CSS" summary={settings.customCss.trim() ? "Added" : "None"}>
+      <Label htmlFor="design-css">CSS applied to the email</Label>
+      <Textarea
+        id="design-css"
+        value={settings.customCss}
+        onChange={(e) => update((c) => ({ ...c, customCss: e.target.value }))}
+        placeholder="table { letter-spacing: 0.2px; }"
+        className="font-mono text-xs"
+        aria-describedby="design-css-hint"
+      />
+      <p id="design-css-hint" className="text-xs text-muted-foreground">
+        Styles are inlined into the email. Some email apps, Outlook especially, ignore parts of CSS, so
+        check with a test send.
+      </p>
     </Section>
   );
 
@@ -1203,312 +1425,270 @@ export function DesignEditorPage() {
           </fieldset>
         ) : (
           <fieldset disabled={!canEdit} className={cn("min-w-0 flex-col gap-3", narrowView === "options" ? "flex" : "hidden lg:flex")}>
-            <Section title="Colours and font" summary={fontLabel(settings.font)} defaultOpen>
-              <div className="grid grid-cols-2 gap-3">
-                {COLORS.map(({ key, label }) => (
-                  <ColourField
-                    key={key}
-                    id={`design-color-${key}`}
-                    label={label}
-                    value={settings.colors[key]}
-                    onChange={(value) => update((c) => ({ ...c, colors: { ...c.colors, [key]: value } }))}
-                  />
+            <Tabs value={optionsTab} onValueChange={(tab) => setOptionsTab(tab as OptionsTab)}>
+              <TabsList aria-label="Design options" className="grid h-auto w-full grid-cols-3">
+                {OPTIONS_TABS.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value} className="py-1.5">
+                    {tab.label}
+                  </TabsTrigger>
                 ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {isDarkBackground(settings.colors.background)
-                  ? "This design is already dark, so email apps in dark mode show it as it is. Light and Dark previews look the same. Gmail's iPhone app may still turn it light, with dark text in place of light, so send yourself a test there before relying on it."
-                  : "Email apps in dark mode show a dark version worked out from these colours, with Text as the background and Background as the text. Switch the preview to Dark to check it."}
-              </p>
-              <details className="group/more rounded-md border border-border px-3 py-2" open={customTextColours > 0}>
-                {/* The same arrow as the sections above, not the browser's own. */}
-                <summary className="flex cursor-pointer list-none items-center gap-2 py-0.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
-                  <span className="flex-1">More colours{customTextColours > 0 ? ` (${customTextColours} set)` : ""}</span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/more:rotate-90" aria-hidden="true" />
-                </summary>
-                <p className="mb-3 mt-2 text-xs text-muted-foreground">
-                  Type labels (Movie, Ebook, ...) and links in the intro and footer note use the accent unless you choose
-                  otherwise. The counts under the date range (23 episodes, 9 movies) use Secondary text.
-                </p>
-                <AccentColours colours={TEXT_COLOURS} colors={settings.colors} onChange={setAccentColour} />
-              </details>
-              <ContrastNotes settings={settings} buttons={false} />
-              <ChoiceField
-                id="design-font"
-                label="Font"
-                value={settings.font}
-                options={EMAIL_FONT_OPTIONS}
-                onChange={(font) => update((c) => ({ ...c, font }))}
-              />
-              <ChoiceField
-                id="design-top-edge"
-                label="Top edge"
-                value={settings.topEdge}
-                options={TOP_EDGES}
-                onChange={(topEdge) => update((c) => ({ ...c, topEdge }))}
-              />
-              <TopEdgeColours
-                settings={settings}
-                onChange={(key, value) => update((c) => ({ ...c, topEdgeColors: { ...c.topEdgeColors, [key]: value } }))}
-              />
-            </Section>
+              </TabsList>
+              <p className="mt-2 text-xs text-muted-foreground">{OPTIONS_TABS.find((tab) => tab.value === optionsTab)?.description}</p>
+              <TabsContent value="look" className="mt-3 gap-3">
+                {coloursSection}
 
-            {logoSection}
+                {fontSection}
 
-            <Section title="Layout" summary={LAYOUTS.find((layout) => layout.value === settings.layout)?.label} defaultOpen>
-              <fieldset className="flex flex-col gap-2">
-                <legend className="sr-only">Item layout</legend>
-                {LAYOUTS.map((layout) => (
-                  <label
-                    key={layout.value}
-                    className={cn(
-                      "grid cursor-pointer grid-cols-[auto_1fr] items-center gap-x-3 rounded-md border border-border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-                      settings.layout === layout.value && "border-primary bg-primary/5",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="design-layout"
-                      value={layout.value}
-                      checked={settings.layout === layout.value}
-                      onChange={() => update((c) => ({ ...c, layout: layout.value }))}
-                      className="row-span-2 accent-primary"
-                    />
-                    <span className="font-medium">{layout.label}</span>
-                    <span className="text-xs text-muted-foreground">{layout.description}</span>
-                  </label>
-                ))}
-              </fieldset>
-              <SettingRow
-                label="Show the date range and counts"
-                description={`"Sep 21 – 28, 2026 · 36 new" and a count for each type, under the title.`}
-                htmlFor="design-lookback"
-                className="py-1"
-                control={
-                  <Switch
-                    id="design-lookback"
-                    checked={settings.showLookbackLine}
-                    onCheckedChange={(checked) => update((c) => ({ ...c, showLookbackLine: checked }))}
-                  />
-                }
-              />
-            </Section>
+                {logoSection}
 
-            {textSection}
-
-            {buttonsSection}
-
-            <Section title="Item details" summary={`${shownDetails} of ${DETAILS.length} shown`}>
-              {DETAILS.map(({ key, label }) => (
-                <SettingRow
-                  key={key}
-                  label={label}
-                  htmlFor={`design-show-${key}`}
-                  className="py-1"
-                  control={
-                    <Switch
-                      id={`design-show-${key}`}
-                      checked={settings.show[key]}
-                      onCheckedChange={(checked) => update((c) => ({ ...c, show: { ...c.show, [key]: checked } }))}
-                    />
-                  }
-                />
-              ))}
-              {settings.show.overview ? (
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="design-summary-length">Summary length</Label>
-                  <Select
-                    id="design-summary-length"
-                    value={settings.summaryLength}
-                    onChange={(e) => update((c) => ({ ...c, summaryLength: e.target.value as DesignSummaryLength }))}
-                  >
-                    {SUMMARY_LENGTHS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
+                <Section title="Layout" summary={LAYOUTS.find((layout) => layout.value === settings.layout)?.label} defaultOpen>
+                  <fieldset className="flex flex-col gap-2">
+                    <legend className="sr-only">Item layout</legend>
+                    {LAYOUTS.map((layout) => (
+                      <label
+                        key={layout.value}
+                        className={cn(
+                          "grid cursor-pointer grid-cols-[auto_1fr] items-center gap-x-3 rounded-md border border-border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                          settings.layout === layout.value && "border-primary bg-primary/5",
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="design-layout"
+                          value={layout.value}
+                          checked={settings.layout === layout.value}
+                          onChange={() => update((c) => ({ ...c, layout: layout.value }))}
+                          className="row-span-2 accent-primary"
+                        />
+                        <span className="font-medium">{layout.label}</span>
+                        <span className="text-xs text-muted-foreground">{layout.description}</span>
+                      </label>
                     ))}
-                  </Select>
-                </div>
-              ) : null}
-            </Section>
+                  </fieldset>
+                  <SettingRow
+                    label="Show the date range and counts"
+                    description={`"${periodExample(settings.wording.dateOrder)} · 10 new" and a count for each type, under the title, as in the sample preview.`}
+                    htmlFor="design-lookback"
+                    className="py-1"
+                    control={
+                      <Switch
+                        id="design-lookback"
+                        checked={settings.showLookbackLine}
+                        onCheckedChange={(checked) => update((c) => ({ ...c, showLookbackLine: checked }))}
+                      />
+                    }
+                  />
+                </Section>
 
-            <Section title="Sections" summary={sectionsSummary(settings.sections)}>
-              <SettingRow
-                label="Group a show's new episodes"
-                description="Several new episodes of one show or podcast share a row, listed under its title."
-                htmlFor="design-group-episodes"
-                className="py-1"
-                control={
-                  <Switch
-                    id="design-group-episodes"
-                    checked={settings.sections.groupEpisodes}
-                    onCheckedChange={(checked) =>
-                      update((c) => ({ ...c, sections: { ...c.sections, groupEpisodes: checked } }))
-                    }
-                  />
-                }
-              />
-              <SettingRow
-                label="Group by type"
-                description="A heading for each type (Movies, TV, Books, ...), in the order below."
-                htmlFor="design-group"
-                className="py-1"
-                control={
-                  <Switch
-                    id="design-group"
-                    checked={settings.sections.groupByType}
-                    onCheckedChange={(checked) =>
-                      update((c) => ({ ...c, sections: { ...c.sections, groupByType: checked } }))
-                    }
-                  />
-                }
-              />
-              {settings.sections.groupByType ? (
-                <ol className="flex flex-col gap-1" aria-label="Section order">
-                  {orderedSections(settings.sections.order).map((section, index, sections) => (
-                    <li key={section.label} className="flex items-center justify-between rounded-md border border-border px-3 py-1 text-sm">
-                      {section.label}
-                      <span className="flex">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move ${section.label} up`}
-                          title="Move up"
-                          disabled={index === 0}
-                          onClick={() => moveSectionAt(index, -1)}
-                        >
-                          <ArrowUp />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Move ${section.label} down`}
-                          title="Move down"
-                          disabled={index === sections.length - 1}
-                          onClick={() => moveSectionAt(index, 1)}
-                        >
-                          <ArrowDown />
-                        </Button>
-                      </span>
-                    </li>
+                {buttonsSection}
+
+                {cssSection}
+              </TabsContent>
+              <TabsContent value="content" className="mt-3 gap-3">
+                {textSection}
+
+                {wordingSection}
+              </TabsContent>
+              <TabsContent value="sections" className="mt-3 gap-3">
+                <Section title="Item details" summary={`${shownDetails} of ${DETAILS.length} shown`} defaultOpen>
+                  {DETAILS.map(({ key, label }) => (
+                    <SettingRow
+                      key={key}
+                      label={label}
+                      htmlFor={`design-show-${key}`}
+                      className="py-1"
+                      control={
+                        <Switch
+                          id={`design-show-${key}`}
+                          checked={settings.show[key]}
+                          onCheckedChange={(checked) => update((c) => ({ ...c, show: { ...c.show, [key]: checked } }))}
+                        />
+                      }
+                    />
                   ))}
-                </ol>
-              ) : null}
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="design-limit">
-                  {settings.sections.groupByType ? "Most items per section" : "Most items in total"}
-                </Label>
-                {/* 1–100, matching MAX_SHOWN_ITEMS in apps/server/src/render/design.ts. */}
-                <Input
-                  id="design-limit"
-                  type="number"
-                  min={1}
-                  max={100}
-                  placeholder="Up to 100"
-                  value={settings.sections.limit ?? ""}
-                  onChange={(e) => {
-                    const value = e.target.value === "" ? null : Math.max(1, Math.min(100, Number(e.target.value)));
-                    update((c) => ({ ...c, sections: { ...c.sections, limit: value } }));
-                  }}
-                  className="w-32"
-                />
-              </div>
-              <SettingRow
-                label="Say how many more"
-                description={
-                  settings.sections.groupByType
-                    ? "A section cut short ends with a line like “+ 12 more books”, linked to the source's Public URL when it has one."
-                    : "A list cut short ends with a line like “+ 12 more”, linked to the source's Public URL when it has one."
-                }
-                htmlFor="design-show-more"
-                className="py-1"
-                control={
-                  <Switch
-                    id="design-show-more"
-                    checked={settings.sections.showMore}
-                    onCheckedChange={(checked) =>
-                      update((c) => ({ ...c, sections: { ...c.sections, showMore: checked } }))
+                  {settings.show.overview ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="design-summary-length">Summary length</Label>
+                      <Select
+                        id="design-summary-length"
+                        value={settings.summaryLength}
+                        onChange={(e) => update((c) => ({ ...c, summaryLength: e.target.value as DesignSummaryLength }))}
+                      >
+                        {SUMMARY_LENGTHS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
+                </Section>
+
+                <Section title="Grouping and order" summary={sectionsSummary(settings.sections)} defaultOpen>
+                  <SettingRow
+                    label="Group a show's new episodes"
+                    description="Several new episodes of one show or podcast share a row, listed under its title."
+                    htmlFor="design-group-episodes"
+                    className="py-1"
+                    control={
+                      <Switch
+                        id="design-group-episodes"
+                        checked={settings.sections.groupEpisodes}
+                        onCheckedChange={(checked) =>
+                          update((c) => ({ ...c, sections: { ...c.sections, groupEpisodes: checked } }))
+                        }
+                      />
                     }
                   />
-                }
-              />
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="design-empty">
-                  {settings.sections.groupByType ? "When a section has nothing new" : "When there's nothing new"}
-                </Label>
-                <Select
-                  id="design-empty"
-                  value={settings.sections.empty}
-                  onChange={(e) =>
-                    update((c) => ({ ...c, sections: { ...c.sections, empty: e.target.value as DesignEmptySection } }))
-                  }
-                >
-                  {EMPTY_OPTIONS.filter((option) => settings.sections.groupByType || option.value !== "link").map(
-                    (option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ),
-                  )}
-                </Select>
-              </div>
-              <SettingRow
-                label="Most watched section"
-                description="Top items from sources that track plays (Plex and Tautulli)."
-                htmlFor="design-most-watched"
-                className="py-1"
-                control={
-                  <Switch
-                    id="design-most-watched"
-                    checked={settings.sections.mostWatched.enabled}
-                    onCheckedChange={(checked) =>
-                      update((c) => ({
-                        ...c,
-                        sections: { ...c.sections, mostWatched: { ...c.sections.mostWatched, enabled: checked } },
-                      }))
+                  <SettingRow
+                    label="Group by type"
+                    description="A heading for each type (Movies, TV, Books, ...), in the order below."
+                    htmlFor="design-group"
+                    className="py-1"
+                    control={
+                      <Switch
+                        id="design-group"
+                        checked={settings.sections.groupByType}
+                        onCheckedChange={(checked) =>
+                          update((c) => ({ ...c, sections: { ...c.sections, groupByType: checked } }))
+                        }
+                      />
                     }
                   />
-                }
-              />
-              {settings.sections.mostWatched.enabled ? (
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="design-most-watched-count">How many</Label>
-                  <Input
-                    id="design-most-watched-count"
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={settings.sections.mostWatched.count}
-                    onChange={(e) => {
-                      const count = Math.max(1, Math.min(20, Number(e.target.value) || 1));
-                      update((c) => ({
-                        ...c,
-                        sections: { ...c.sections, mostWatched: { ...c.sections.mostWatched, count } },
-                      }));
-                    }}
-                    className="w-32"
+                  {settings.sections.groupByType ? (
+                    <ol className="flex flex-col gap-1" aria-label="Section order">
+                      {orderedSections(settings.sections.order).map((section, index, sections) => (
+                        <li key={section.label} className="flex items-center justify-between rounded-md border border-border px-3 py-1 text-sm">
+                          {section.label}
+                          <span className="flex">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Move ${section.label} up`}
+                              title="Move up"
+                              disabled={index === 0}
+                              onClick={() => moveSectionAt(index, -1)}
+                            >
+                              <ArrowUp />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Move ${section.label} down`}
+                              title="Move down"
+                              disabled={index === sections.length - 1}
+                              onClick={() => moveSectionAt(index, 1)}
+                            >
+                              <ArrowDown />
+                            </Button>
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="design-limit">
+                      {settings.sections.groupByType ? "Most items per section" : "Most items in total"}
+                    </Label>
+                    {/* 1–100, matching MAX_SHOWN_ITEMS in apps/server/src/render/design.ts. */}
+                    <Input
+                      aria-describedby="design-limit-hint"
+                      id="design-limit"
+                      type="number"
+                      min={1}
+                      max={100}
+                      placeholder="Up to 100"
+                      value={settings.sections.limit ?? ""}
+                      onChange={(e) => {
+                        const value = e.target.value === "" ? null : Math.max(1, Math.min(100, Number(e.target.value)));
+                        update((c) => ({ ...c, sections: { ...c.sections, limit: value } }));
+                      }}
+                      className="w-32"
+                    />
+                    <p id="design-limit-hint" className="text-xs text-muted-foreground">
+                      From 1 to 100. Leave it blank for up to 100.
+                    </p>
+                  </div>
+                  <SettingRow
+                    label="Say how many more"
+                    description={
+                      settings.sections.groupByType
+                        ? "A section cut short ends with a line like “+ 12 more books”, linked to the source's Public URL when it has one."
+                        : "A list cut short ends with a line like “+ 12 more”, linked to the source's Public URL when it has one."
+                    }
+                    htmlFor="design-show-more"
+                    className="py-1"
+                    control={
+                      <Switch
+                        id="design-show-more"
+                        checked={settings.sections.showMore}
+                        onCheckedChange={(checked) =>
+                          update((c) => ({ ...c, sections: { ...c.sections, showMore: checked } }))
+                        }
+                      />
+                    }
                   />
-                </div>
-              ) : null}
-            </Section>
-
-            {wordingSection}
-
-            <Section title="Custom CSS" summary={settings.customCss.trim() ? "Added" : "None"}>
-              <Label htmlFor="design-css">CSS applied to the email</Label>
-              <Textarea
-                id="design-css"
-                value={settings.customCss}
-                onChange={(e) => update((c) => ({ ...c, customCss: e.target.value }))}
-                placeholder="table { letter-spacing: 0.2px; }"
-                className="font-mono text-xs"
-                aria-describedby="design-css-hint"
-              />
-              <p id="design-css-hint" className="text-xs text-muted-foreground">
-                Styles are inlined into the email. Some email apps, Outlook especially, ignore parts of CSS, so
-                check with a test send.
-              </p>
-            </Section>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="design-empty">
+                      {settings.sections.groupByType ? "When a section has nothing new" : "When there's nothing new"}
+                    </Label>
+                    <Select
+                      id="design-empty"
+                      value={settings.sections.empty}
+                      onChange={(e) =>
+                        update((c) => ({ ...c, sections: { ...c.sections, empty: e.target.value as DesignEmptySection } }))
+                      }
+                    >
+                      {EMPTY_OPTIONS.filter((option) => settings.sections.groupByType || option.value !== "link").map(
+                        (option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ),
+                      )}
+                    </Select>
+                  </div>
+                  <SettingRow
+                    label="Most watched section"
+                    description="Top items from sources that track plays (Plex and Tautulli)."
+                    htmlFor="design-most-watched"
+                    className="py-1"
+                    control={
+                      <Switch
+                        id="design-most-watched"
+                        checked={settings.sections.mostWatched.enabled}
+                        onCheckedChange={(checked) =>
+                          update((c) => ({
+                            ...c,
+                            sections: { ...c.sections, mostWatched: { ...c.sections.mostWatched, enabled: checked } },
+                          }))
+                        }
+                      />
+                    }
+                  />
+                  {settings.sections.mostWatched.enabled ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="design-most-watched-count">How many</Label>
+                      <Input
+                        id="design-most-watched-count"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={settings.sections.mostWatched.count}
+                        onChange={(e) => {
+                          const count = Math.max(1, Math.min(20, Number(e.target.value) || 1));
+                          update((c) => ({
+                            ...c,
+                            sections: { ...c.sections, mostWatched: { ...c.sections.mostWatched, count } },
+                          }));
+                        }}
+                        className="w-32"
+                      />
+                    </div>
+                  ) : null}
+                </Section>
+              </TabsContent>
+            </Tabs>
           </fieldset>
         )}
 

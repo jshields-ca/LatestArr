@@ -139,3 +139,41 @@ export function topEdgeColours(settings: Pick<DesignSettings, "colors" | "topEdg
   const second = settings.topEdgeColors.second?.toLowerCase() ?? (isBlue(first) ? AIRMAIL_ROSE : AIRMAIL_BLUE);
   return { first, second };
 }
+
+/** Hue (0–360), saturation and brightness (0–1): the picker's own terms. */
+export interface Hsv {
+  h: number;
+  s: number;
+  v: number;
+}
+
+export function hexToHsv(hex: string): Hsv {
+  const [r, g, b] = channels(hex).map((value) => value / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const delta = max - Math.min(r, g, b);
+  let h = 0;
+  if (delta > 0) {
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+  }
+  return { h: (h * 60 + 360) % 360, s: max === 0 ? 0 : delta / max, v: max };
+}
+
+export function hsvToHex({ h, s, v }: Hsv): string {
+  const chroma = v * s;
+  const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1));
+  const sector = Math.floor(((h % 360) + 360) % 360 / 60);
+  const [r, g, b] = (
+    [
+      [chroma, x, 0],
+      [x, chroma, 0],
+      [0, chroma, x],
+      [0, x, chroma],
+      [x, 0, chroma],
+      [chroma, 0, x],
+    ] as const
+  )[sector]!;
+  const m = v - chroma;
+  return `#${[r, g, b].map((value) => Math.round((value + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
