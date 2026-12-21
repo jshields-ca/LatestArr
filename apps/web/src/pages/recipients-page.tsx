@@ -733,7 +733,7 @@ function StatusHelp() {
           What Inactive and Unsubscribed mean
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-80 flex-col gap-2 text-sm">
+      <PopoverContent align="start" aria-label="What Inactive and Unsubscribed mean" className="flex w-80 flex-col gap-2 text-sm">
         <p>
           <Badge variant="warning">Inactive</Badge> Paused by you: every send skips them. Change it in Edit, or for
           several people with the boxes. It isn&apos;t kept if they&apos;re deleted.
