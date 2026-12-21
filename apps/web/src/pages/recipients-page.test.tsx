@@ -5,6 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecipientsPage } from "./recipients-page";
+import { chooseFromMore } from "@/test/more-menu";
+
+// People and Groups are tabs (#512); the other tab's content is hidden.
+async function showTab(user: { click: (element: Element) => Promise<void> }, name: "People" | "Groups") {
+  await user.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+}
 import { ConfirmHost } from "@/components/confirm-dialog";
 import { selectOption } from "@/test/select";
 
@@ -48,7 +54,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
 
     expect(await screen.findByText("No recipients yet")).toBeInTheDocument();
     expect(await screen.findByText("No groups yet")).toBeInTheDocument();
@@ -84,7 +90,7 @@ describe("RecipientsPage", () => {
       return Promise.resolve(jsonResponse(404, { error: "Not found" }));
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
     await user.click(await screen.findByRole("button", { name: "From a source" }));
     // Only sources that can list users are offered.
@@ -118,23 +124,52 @@ describe("RecipientsPage", () => {
     expect(screen.getByRole("link", { name: "Sources" })).toHaveAttribute("href", "/sources");
   });
 
-  it("lists recipients and toggles active state", async () => {
+  // #512: status is a badge on the row, changed in Edit (or in bulk).
+  it("shows status as a badge and pauses someone from the edit dialog", async () => {
     const user = userEvent.setup();
+    const patches: unknown[] = [];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (url === "/api/recipients" && (!init || init.method === undefined))
         return Promise.resolve(jsonResponse(200, { recipients: [alice] }));
       if (url === "/api/recipient-groups") return Promise.resolve(jsonResponse(200, { groups: [] }));
-      if (url === "/api/recipients/r1" && init?.method === "PATCH")
+      if (url === "/api/recipients/r1/groups") return Promise.resolve(jsonResponse(200, { groups: [] }));
+      if (url === "/api/recipients/r1" && init?.method === "PATCH") {
+        patches.push(JSON.parse(init.body as string));
         return Promise.resolve(jsonResponse(200, { recipient: { ...alice, isActive: false } }));
+      }
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
-    await screen.findByText("Alice");
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
+    const row = (await screen.findByText("Alice")).closest("tr")!;
+    expect(within(row).getByText("Active")).toBeInTheDocument();
+    expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("switch"));
+    await user.click(within(row).getByRole("button", { name: "Edit alice@example.com" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("switch", { name: "Active" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => expect(screen.getByText("Inactive")).toBeInTheDocument());
+    await waitFor(() => expect(within(row).getByText("Inactive")).toBeInTheDocument());
+    expect(patches).toEqual([expect.objectContaining({ isActive: false })]);
+  });
+
+  it("opens on Groups from ?tab=groups, and switches tabs", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/recipients") return Promise.resolve(jsonResponse(200, { recipients: [alice] }));
+      if (url === "/api/recipient-groups") return Promise.resolve(jsonResponse(200, { groups: [everyoneGroup] }));
+      throw new Error(`Unexpected fetch to ${url}`);
+    });
+    render(
+      <MemoryRouter initialEntries={["/recipients?tab=groups"]}>
+        <RecipientsPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("tab", { name: /^Groups/ })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: /^People/ }));
+    expect(screen.getByRole("tab", { name: /^People/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Alice");
   });
 
   // #383: their own choice, which an editor can't switch back.
@@ -145,14 +180,15 @@ describe("RecipientsPage", () => {
       if (url === "/api/recipient-groups") return Promise.resolve(jsonResponse(200, { groups: [] }));
       throw new Error(`Unexpected fetch to ${url}`);
     });
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     const row = (await screen.findByText("Gone")).closest("tr")!;
     expect(within(row).getByText("Unsubscribed")).toBeInTheDocument();
     expect(within(row).getByText(/Nov/)).toBeInTheDocument();
-    expect(within(row).getByText("by their link")).toBeInTheDocument();
-    expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "More about the difference" })).toHaveAttribute(
+    expect(within(row).getByText(/by their link/)).toBeInTheDocument();
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    // The explainer is behind one button now (#512).
+    await userEvent.click(screen.getByRole("button", { name: "What Inactive and Unsubscribed mean" }));
+    expect(await screen.findByRole("link", { name: "More about the difference" })).toHaveAttribute(
       "href",
       "https://www.latestarr.app/docs/recipients#active-inactive-and-unsubscribed",
     );
@@ -174,10 +210,10 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${method} ${url}`);
     });
     render(
-      <>
+      <MemoryRouter>
         <RecipientsPage />
         <ConfirmHost />
-      </>,
+      </MemoryRouter>,
     );
     await screen.findByText("Alice");
 
@@ -191,7 +227,7 @@ describe("RecipientsPage", () => {
     await waitFor(() => expect(posts).toEqual(["/api/recipients/r1/unsubscribe"]));
     const row = screen.getByText("Alice").closest("tr")!;
     expect(await within(row).findByText("Unsubscribed")).toBeInTheDocument();
-    expect(within(row).getByText("marked by Jeremy")).toBeInTheDocument();
+    expect(within(row).getByText(/marked by Jeremy/)).toBeInTheDocument();
 
     dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("marked by Jeremy");
@@ -201,7 +237,7 @@ describe("RecipientsPage", () => {
     await user.click(within(again).getByRole("button", { name: "Subscribe again" }));
     await waitFor(() => expect(posts).toEqual(["/api/recipients/r1/unsubscribe", "/api/recipients/r1/resubscribe"]));
     // The open dialog hides the page from role queries, so look past it.
-    expect(await within(row).findByRole("switch", { name: "Active", hidden: true })).toBeInTheDocument();
+    expect(await within(row).findByText("Active")).toBeInTheDocument();
   }, 60000);
 
   it("adds a recipient through the dialog", async () => {
@@ -212,7 +248,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
 
     await user.click(screen.getByRole("button", { name: "Add recipient" }));
@@ -243,7 +279,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Alice");
     expect(screen.getByText("Bob")).toBeInTheDocument();
     expect(screen.getByText("2 recipients")).toBeInTheDocument();
@@ -276,7 +312,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Person 00");
 
     expect(screen.getByText("Person 24")).toBeInTheDocument();
@@ -317,7 +353,7 @@ describe("RecipientsPage", () => {
         .map((row) => within(row).getAllByRole("cell")[1]!.querySelector("p")!.textContent);
     }
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Alice");
 
     // Default sort is by name ascending: Alice, then Bob.
@@ -352,7 +388,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Alice");
 
     await user.click(screen.getByRole("button", { name: "Edit alice@example.com" }));
@@ -398,7 +434,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${method} ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Alice");
 
     await user.click(screen.getByRole("button", { name: "Edit alice@example.com" }));
@@ -436,10 +472,10 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
     render(
-      <>
+      <MemoryRouter>
         <RecipientsPage />
         <ConfirmHost />
-      </>,
+      </MemoryRouter>,
     );
     await screen.findByText("Alice");
     await user.click(screen.getByRole("button", { name: "Edit alice@example.com" }));
@@ -485,11 +521,13 @@ describe("RecipientsPage", () => {
         throw new Error(`Unexpected fetch to ${method} ${url}`);
       });
 
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Everyone");
+      await showTab(user, "Groups");
       await user.click(screen.getByRole("button", { name: "Everyone" }));
       expect(await screen.findByText("No members yet.")).toBeInTheDocument();
 
+      await showTab(user, "People");
       await user.click(screen.getByRole("button", { name: "Edit alice@example.com" }));
       const dialog = await screen.findByRole("dialog");
       await within(dialog).findByText("Not in any groups yet.");
@@ -502,6 +540,7 @@ describe("RecipientsPage", () => {
       await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
+      await showTab(user, "Groups");
       expect(await screen.findByLabelText("Remove alice@example.com from group")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "VIPs" })).toBeInTheDocument();
     },
@@ -531,8 +570,9 @@ describe("RecipientsPage", () => {
     }
 
     async function openGroup(user: ReturnType<typeof userEvent.setup>) {
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Everyone");
+      await showTab(user, "Groups");
       await user.click(screen.getByRole("button", { name: "Everyone" }));
       await screen.findByText("No members yet.");
       return screen.getByRole("combobox", { name: "Add a recipient to this group" });
@@ -627,7 +667,7 @@ describe("RecipientsPage", () => {
       if (url === "/api/recipient-groups") return Promise.resolve(jsonResponse(200, { groups: [] }));
       throw new Error(`Unexpected fetch to ${url}`);
     });
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Echo");
     const table = screen.getByRole("table", { name: "Recipients" });
     const names = within(table)
@@ -656,8 +696,9 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Everyone");
+    await showTab(user, "Groups");
 
     await user.click(screen.getByRole("button", { name: "Edit Everyone" }));
     const dialog = await screen.findByRole("dialog");
@@ -684,11 +725,12 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Everyone");
 
     render(<ConfirmHost />);
-    await user.click(screen.getByRole("button", { name: "Delete Everyone" }));
+    await showTab(user, "Groups");
+    await chooseFromMore(user, "Everyone", "Delete…");
     fetchMock.mockResolvedValueOnce({ status: 204, ok: true, json: () => Promise.resolve(undefined) });
     await user.click(await screen.findByRole("button", { name: "Delete group" }));
 
@@ -775,7 +817,7 @@ describe("RecipientsPage", () => {
           { recipientId: "r1", groupId: "g1" },
         ],
       });
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Alice");
 
       // By name, whatever order they were joined in.
@@ -802,7 +844,7 @@ describe("RecipientsPage", () => {
     it("makes the ticked recipients inactive in one request", async () => {
       const user = userEvent.setup();
       const { bulk } = fakeServer({ recipients: [alice, bob, cara] });
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Alice");
 
       await user.click(screen.getByRole("checkbox", { name: "Select alice@example.com" }));
@@ -812,9 +854,9 @@ describe("RecipientsPage", () => {
       expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
 
       await user.click(within(bar()).getByRole("button", { name: "Make inactive" }));
-      await waitFor(() => expect(screen.getAllByRole("switch", { name: "Inactive" })).toHaveLength(2));
+      await waitFor(() => expect(screen.getAllByText("Inactive")).toHaveLength(2));
       expect(bulk).toEqual([{ action: "deactivate", ids: ["r1", "r3"] }]);
-      expect(within(rowOf("Bob")).getByRole("switch", { name: "Active" })).toBeInTheDocument();
+      expect(within(rowOf("Bob")).getByText("Active")).toBeInTheDocument();
       // Still ticked, ready for a second change to the same people.
       expect(within(bar()).getByText("2 selected")).toBeInTheDocument();
 
@@ -833,7 +875,7 @@ describe("RecipientsPage", () => {
         displayName: `Person ${String(i).padStart(2, "0")}`,
       }));
       const { bulk } = fakeServer({ recipients: crowd, groups: [family] });
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Person 00");
 
       const everyone = screen.getByRole("checkbox", { name: "Select everyone on this page" });
@@ -863,7 +905,7 @@ describe("RecipientsPage", () => {
         groups: [family, friends],
         memberships: [{ recipientId: "r1", groupId: "g2" }],
       });
-      render(<RecipientsPage />);
+      render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Alice");
 
       await user.click(screen.getByRole("checkbox", { name: "Select bob@example.com" }));
@@ -888,10 +930,10 @@ describe("RecipientsPage", () => {
       const user = userEvent.setup();
       const { bulk } = fakeServer({ recipients: [alice, bob, cara] });
       render(
-        <>
+        <MemoryRouter>
           <RecipientsPage />
           <ConfirmHost />
-        </>,
+        </MemoryRouter>,
       );
       await screen.findByText("Alice");
 
@@ -919,10 +961,10 @@ describe("RecipientsPage", () => {
       const user = userEvent.setup();
       const { bulk } = fakeServer({ recipients: [alice, bob, cara] });
       render(
-        <>
+        <MemoryRouter>
           <RecipientsPage />
           <ConfirmHost />
-        </>,
+        </MemoryRouter>,
       );
       await screen.findByText("Alice");
 
@@ -934,17 +976,17 @@ describe("RecipientsPage", () => {
 
       await waitFor(() => expect(within(rowOf("Alice")).getByText("Unsubscribed")).toBeInTheDocument());
       expect(bulk).toEqual([{ action: "unsubscribe", ids: ["r1", "r3"] }]);
-      expect(within(rowOf("Bob")).getByRole("switch", { name: "Active" })).toBeInTheDocument();
+      expect(within(rowOf("Bob")).getByText("Active")).toBeInTheDocument();
     }, 60000);
 
     it("says being inactive isn't kept when deleting someone inactive", async () => {
       const user = userEvent.setup();
       fakeServer({ recipients: [alice, { ...bob, isActive: false }] });
       render(
-        <>
+        <MemoryRouter>
           <RecipientsPage />
           <ConfirmHost />
-        </>,
+        </MemoryRouter>,
       );
       await screen.findByText("Bob");
       await user.click(screen.getByRole("checkbox", { name: "Select bob@example.com" }));
@@ -963,7 +1005,7 @@ describe("RecipientsPage", () => {
         groups: [family, friends],
         memberships: [{ recipientId: "r1", groupId: "g1" }],
       });
-      const { container } = render(<RecipientsPage />);
+      const { container } = render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
       await screen.findByText("Alice");
       await user.click(screen.getByRole("checkbox", { name: "Select alice@example.com" }));
       expect(within(bar()).getByText("1 selected")).toBeInTheDocument();
@@ -978,7 +1020,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    const { container } = render(<RecipientsPage />);
+    const { container } = render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
     await screen.findByText("No groups yet");
 
@@ -992,7 +1034,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    const { container } = render(<RecipientsPage />);
+    const { container } = render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Alice");
     await screen.findByText("Everyone");
 
@@ -1007,7 +1049,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
     await user.click(screen.getByRole("button", { name: "Add recipient" }));
     await screen.findByRole("dialog");
@@ -1049,7 +1091,7 @@ describe("RecipientsPage", () => {
       return Promise.resolve(jsonResponse(404, { error: "Not found" }));
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
     await user.click(screen.getByRole("button", { name: "Import" }));
     const dialog = await screen.findByRole("dialog");
@@ -1138,7 +1180,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("Old");
 
     await user.click(screen.getByRole("button", { name: "Import" }));
@@ -1189,8 +1231,9 @@ describe("RecipientsPage", () => {
     expect(screen.getByText("Renamed")).toBeInTheDocument();
     // The new group appears under Groups without a reload, and in the
     // table beside the person who joined it.
-    expect(screen.getByRole("button", { name: "Book club" })).toBeInTheDocument();
     expect(within(screen.getByText("New Person").closest("tr")!).getByRole("list")).toHaveTextContent("Book club");
+    await showTab(user, "Groups");
+    expect(screen.getByRole("button", { name: "Book club" })).toBeInTheDocument();
   });
 
   // #288 part 3: the latest import can be undone for a day.
@@ -1226,10 +1269,10 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
     render(
-      <>
+      <MemoryRouter>
         <RecipientsPage />
         <ConfirmHost />
-      </>,
+      </MemoryRouter>,
     );
     await screen.findByText("Added");
     await user.click(await screen.findByRole("button", { name: "Undo last import" }));
@@ -1250,7 +1293,7 @@ describe("RecipientsPage", () => {
       throw new Error(`Unexpected fetch to ${url}`);
     });
 
-    render(<RecipientsPage />);
+    render(<MemoryRouter><RecipientsPage /></MemoryRouter>);
     await screen.findByText("No recipients yet");
     await user.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByRole("dialog");
