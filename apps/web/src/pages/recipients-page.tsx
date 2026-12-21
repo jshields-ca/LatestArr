@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CircleHelp, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { ImportRecipientsDialog, UndoLastImport } from "@/components/import-recipients-dialog";
 import { ImportFromSourceButton } from "@/components/import-source-users-dialog";
 import { confirmAction } from "@/components/confirm-dialog";
 import { useHasRole } from "@/components/auth-provider";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { ListRow, RowMoreMenu } from "@/components/list-row";
 import {
   ApiError,
   addGroupMember,
@@ -348,6 +351,8 @@ function EditRecipientDialog({
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState(recipient.email);
   const [displayName, setDisplayName] = useState(recipient.displayName ?? "");
+  // Status is changed here or in bulk, not by a switch on each row (#512).
+  const [isActive, setIsActive] = useState(recipient.isActive);
   const [allGroups, setAllGroups] = useState<RecipientGroup[] | null>(null);
   // Their groups as saved, and as chosen in the dialog.
   const [savedIds, setSavedIds] = useState<string[]>([]);
@@ -407,12 +412,14 @@ function EditRecipientDialog({
     if (next) {
       setEmail(recipient.email);
       setDisplayName(recipient.displayName ?? "");
+      setIsActive(recipient.isActive);
       setError(null);
       loadGroups();
     }
   }
 
-  const detailsChanged = email !== recipient.email || displayName !== (recipient.displayName ?? "");
+  const detailsChanged =
+    email !== recipient.email || displayName !== (recipient.displayName ?? "") || isActive !== recipient.isActive;
   const groupsChanged = !sameIds(groups.memberIds, savedIds) || groups.newGroups.length > 0;
   const dirty = detailsChanged || groupsChanged;
   useUnsavedChanges(open && dirty);
@@ -428,6 +435,7 @@ function EditRecipientDialog({
         const { recipient: updated } = await updateRecipient(recipient.id, {
           email,
           displayName: displayName || undefined,
+          ...(isActive !== recipient.isActive && { isActive }),
         });
         onSaved(updated);
       }
@@ -533,6 +541,21 @@ function EditRecipientDialog({
               </>
             ) : (
               <>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-col gap-0.5">
+                    <Label htmlFor="edit-recipient-active">Active</Label>
+                    <p id="edit-recipient-active-hint" className="text-xs text-muted-foreground">
+                      Turn off to pause them: every send skips them until you turn it on again.
+                    </p>
+                  </div>
+                  <Switch
+                    id="edit-recipient-active"
+                    checked={isActive}
+                    onCheckedChange={setIsActive}
+                    disabled={submitting}
+                    aria-describedby="edit-recipient-active-hint"
+                  />
+                </div>
                 <p className="text-sm text-muted-foreground">
                   If they ask to stop getting newsletters, by replying to one or any other way, mark them unsubscribed.
                   Unlike making them inactive, it's kept even if they're deleted and added again.
@@ -617,25 +640,6 @@ function RecipientTableRow({
   onChanged: (recipient: Recipient) => void;
   onDeleted: (id: string) => void;
 }) {
-  const [toggling, setToggling] = useState(false);
-
-  async function handleToggle(nextActive: boolean) {
-    setToggling(true);
-    try {
-      const { recipient: updated } = await updateRecipient(recipient.id, { isActive: nextActive });
-      onChanged(updated);
-      toast({ variant: "success", title: nextActive ? "Recipient activated" : "Recipient deactivated" });
-    } catch (err) {
-      toast({
-        variant: "destructive",
-        title: "Failed to update recipient",
-        description: err instanceof ApiError ? err.message : undefined,
-      });
-    } finally {
-      setToggling(false);
-    }
-  }
-
   return (
     <tr className={cn("border-b border-border last:border-0 hover:bg-accent/30", selected && "bg-accent/40")}>
       <td className="w-px py-1 pl-2 pr-1">
@@ -672,67 +676,77 @@ function RecipientTableRow({
         <GroupChips names={groupNames} />
       </td>
       <td className="py-2.5 pr-4">
+        {/* A badge, not a switch (#512): it's changed in Edit, or in bulk. */}
         {recipient.unsubscribedAt ? (
-          // Their own choice (#383): not a switch an editor can flip back.
-          <span
-            className="flex flex-col text-xs leading-tight"
-            title={
-              recipient.unsubscribedBy
-                ? "Marked unsubscribed after they asked. Kept even if they're deleted and added again."
-                : "They unsubscribed using the link in a newsletter. Kept even if they're deleted and added again."
-            }
-          >
-            <span className="font-medium">Unsubscribed</span>
-            <span className="text-muted-foreground">{formatDate(recipient.unsubscribedAt)}</span>
-            <span className="text-muted-foreground">
-              {recipient.unsubscribedBy ? `marked by ${recipient.unsubscribedBy}` : "by their link"}
+          // Their own choice (#383).
+          <span className="flex flex-col items-start gap-0.5 text-xs leading-tight">
+            <Badge variant="neutral">Unsubscribed</Badge>
+            <span className="whitespace-nowrap text-muted-foreground">
+              {formatDate(recipient.unsubscribedAt)}, {recipient.unsubscribedBy ? `marked by ${recipient.unsubscribedBy}` : "by their link"}
             </span>
           </span>
+        ) : recipient.isActive ? (
+          <span className="text-sm text-muted-foreground">Active</span>
         ) : (
-        <div className="flex items-center gap-2">
-          <Switch
-            id={`recipient-active-${recipient.id}`}
-            checked={recipient.isActive}
-            onCheckedChange={(checked) => void handleToggle(checked)}
-            disabled={toggling}
-            aria-label={recipient.isActive ? "Active" : "Inactive"}
-          />
-          <Label
-            htmlFor={`recipient-active-${recipient.id}`}
-            className="hidden text-muted-foreground sm:block"
-            title={recipient.isActive ? undefined : "Paused by you: skipped by every send. Not kept if they're deleted and added again."}
-          >
-            {recipient.isActive ? "Active" : "Inactive"}
-          </Label>
-        </div>
+          <Badge variant="warning">Inactive</Badge>
         )}
       </td>
       <td className="py-2.5 pr-4">
         <div className="flex items-center justify-end gap-1">
           <EditRecipientDialog recipient={recipient} onSaved={onChanged} />
-          <ConfirmDeleteButton
-            label={`Delete ${recipient.email}`}
-            noun="recipient"
-            consequence={deleteConsequence([recipient])}
-            onConfirm={() =>
-              deleteRecipient(recipient.id)
-                .then(() => {
-                  onDeleted(recipient.id);
-                  toast({ variant: "success", title: "Recipient deleted" });
-                })
-                .catch((err) => {
-                  toast({
-                    variant: "destructive",
-                    title: "Failed to delete recipient",
-                    description: err instanceof ApiError ? err.message : undefined,
-                  });
-                  throw err;
-                })
-            }
+          <RowMoreMenu
+            name={recipient.email}
+            remove={{
+              label: `Delete ${recipient.email}`,
+              noun: "recipient",
+              consequence: deleteConsequence([recipient]),
+              onConfirm: () =>
+                deleteRecipient(recipient.id)
+                  .then(() => {
+                    onDeleted(recipient.id);
+                    toast({ variant: "success", title: "Recipient deleted" });
+                  })
+                  .catch((err) => {
+                    toast({
+                      variant: "destructive",
+                      title: "Failed to delete recipient",
+                      description: err instanceof ApiError ? err.message : undefined,
+                    });
+                    throw err;
+                  }),
+            }}
           />
         </div>
       </td>
     </tr>
+  );
+}
+
+// What Inactive and Unsubscribed mean, behind one small button instead of
+// a paragraph over the table (#512).
+function StatusHelp() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" className="-ml-2 self-start text-muted-foreground">
+          <CircleHelp />
+          What Inactive and Unsubscribed mean
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" aria-label="What Inactive and Unsubscribed mean" className="flex w-80 flex-col gap-2 text-sm">
+        <p>
+          <Badge variant="warning">Inactive</Badge> Paused by you: every send skips them. Change it in Edit, or for
+          several people with the boxes. It isn&apos;t kept if they&apos;re deleted.
+        </p>
+        <p>
+          <Badge variant="neutral">Unsubscribed</Badge> They asked to stop. It&apos;s kept even if they&apos;re deleted and
+          added again.
+        </p>
+        <a href={STATUS_DOCS_URL} target="_blank" rel="noreferrer" className="text-tertiary underline underline-offset-4">
+          More about the difference
+        </a>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1112,9 +1126,10 @@ function RecipientsSection({
       {/* Both rows wrap: on a phone the three buttons don't fit beside the
           heading, and an unwrapped row pushed the whole page sideways. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:min-h-9">
-        <h2 className="text-lg font-semibold">Recipients</h2>
+        {/* The tab says "People"; the heading is for screen readers' outline. */}
+        <h2 className="sr-only">People</h2>
         {recipients ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <ImportRecipientsDialog
               onImported={({ created, updated, createdGroups, membershipsAdded }) => {
                 onRecipientsChange((prev) => [
@@ -1314,15 +1329,7 @@ function RecipientsSection({
             </p>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">Inactive:</span> paused by you, and skipped by every send.
-                It isn't kept if they're deleted.{" "}
-                <span className="font-medium text-foreground">Unsubscribed:</span> they asked to stop. It's kept even if
-                they're deleted and added again.{" "}
-                <a href={STATUS_DOCS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                  More about the difference
-                </a>
-              </p>
+              <StatusHelp />
               <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-left text-sm">
                   <caption className="sr-only">Recipients</caption>
@@ -1750,25 +1757,28 @@ function GroupCard({
       actions={
         <>
           <EditGroupDialog group={group} onSaved={onChanged} />
-          <ConfirmDeleteButton
-            label={`Delete ${group.name}`}
-            noun="group"
-            consequence="The people in it aren't deleted. Newsletters that send to this group will stop reaching them through it."
-            onConfirm={() =>
-              deleteGroup(group.id)
-                .then(() => {
-                  onDeleted(group.id);
-                  toast({ variant: "success", title: "Group deleted" });
-                })
-                .catch((err) => {
-                  toast({
-                    variant: "destructive",
-                    title: "Failed to delete group",
-                    description: err instanceof ApiError ? err.message : undefined,
-                  });
-                  throw err;
-                })
-            }
+          <RowMoreMenu
+            name={group.name}
+            remove={{
+              label: `Delete ${group.name}`,
+              noun: "group",
+              consequence:
+                "The people in it aren't deleted. Newsletters that send to this group will stop reaching them through it.",
+              onConfirm: () =>
+                deleteGroup(group.id)
+                  .then(() => {
+                    onDeleted(group.id);
+                    toast({ variant: "success", title: "Group deleted" });
+                  })
+                  .catch((err) => {
+                    toast({
+                      variant: "destructive",
+                      title: "Failed to delete group",
+                      description: err instanceof ApiError ? err.message : undefined,
+                    });
+                    throw err;
+                  }),
+            }}
           />
         </>
       }
@@ -1795,8 +1805,8 @@ function GroupsSection({
 }) {
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex min-h-9 items-center justify-between gap-4">
-        <h2 className="text-lg font-semibold">Groups</h2>
+      <div className="flex min-h-9 items-center justify-end gap-4">
+        <h2 className="sr-only">Groups</h2>
         {groups ? <AddGroupDialog onCreated={(g) => setGroups((prev) => [...(prev ?? []), g])} /> : null}
       </div>
 
@@ -1834,6 +1844,11 @@ function GroupsSection({
 }
 
 export function RecipientsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "groups" ? "groups" : "people";
+  function setTab(next: string) {
+    setSearchParams(next === "groups" ? { tab: "groups" } : {}, { replace: true });
+  }
   const [recipients, setRecipients] = useState<Recipient[] | null>(null);
   // Who is in which group, for the table's Groups column and filter.
   const [memberships, setMemberships] = useState<RecipientMembership[]>([]);
@@ -1893,21 +1908,38 @@ export function RecipientsPage() {
   return (
     <GroupSyncContext.Provider value={groupSync}>
       <div className="flex flex-col gap-8">
-        <PageHeader title="Recipients" description="Manage recipients and the groups newsletters send to." />
+        <PageHeader title="Recipients" description="The people newsletters go to, and the groups they're sent by." />
 
-        <RecipientsSection
-          recipients={recipients}
-          groups={groups ?? []}
-          memberships={memberships}
-          loadError={loadError}
-          onRecipientsChange={(updater) => setRecipients((prev) => updater(prev ?? []))}
-        />
-        <GroupsSection
-          allRecipients={recipients ?? []}
-          groups={groups}
-          loadError={groupsLoadError}
-          setGroups={setGroups}
-        />
+        {/* People and Groups as tabs (#512), so groups aren't below the
+            whole table. Both stay mounted, so a search, a page or a
+            selection survives switching; ?tab=groups opens on Groups. */}
+        <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-4">
+          <TabsList aria-label="Recipients" className="self-start">
+            <TabsTrigger value="people">
+              People{recipients ? <span className="ml-1.5 tabular-nums text-muted-foreground">{recipients.length}</span> : null}
+            </TabsTrigger>
+            <TabsTrigger value="groups">
+              Groups{groups ? <span className="ml-1.5 tabular-nums text-muted-foreground">{groups.length}</span> : null}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="people" forceMount hidden={tab !== "people"} className="mt-0">
+            <RecipientsSection
+              recipients={recipients}
+              groups={groups ?? []}
+              memberships={memberships}
+              loadError={loadError}
+              onRecipientsChange={(updater) => setRecipients((prev) => updater(prev ?? []))}
+            />
+          </TabsContent>
+          <TabsContent value="groups" forceMount hidden={tab !== "groups"} className="mt-0">
+            <GroupsSection
+              allRecipients={recipients ?? []}
+              groups={groups}
+              loadError={groupsLoadError}
+              setGroups={setGroups}
+            />
+          </TabsContent>
+        </Tabs>
       </div>
     </GroupSyncContext.Provider>
   );
