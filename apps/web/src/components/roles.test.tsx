@@ -133,13 +133,13 @@ describe("roles in the web app", () => {
     expect(await screen.findByRole("link", { name: "View Plex dark" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New design" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Duplicate/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete Plex dark" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions for Plex dark" })).not.toBeInTheDocument();
     unmount();
 
     renderAs("editor", <DesignsPage />);
     expect(await screen.findByRole("link", { name: "Edit Plex dark" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New design" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Duplicate Plex dark" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions for Plex dark" })).toBeInTheDocument();
   });
 
   it("shows sources to editors without letting them change or test them", async () => {
@@ -147,7 +147,7 @@ describe("roles in the web app", () => {
     expect(await screen.findByText("Plex", { selector: "p" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Add source/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete Plex" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions for Plex" })).not.toBeInTheDocument();
     // Nothing it couldn't use is fetched (the groups are for the admin-only import).
     expect(requestedUrls()).not.toContain("/api/recipient-groups");
     unmount();
@@ -156,6 +156,6 @@ describe("roles in the web app", () => {
     renderAs("admin", <SourcesPage />);
     expect(await screen.findByRole("button", { name: "Test connection" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Add source/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete Plex" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions for Plex" })).toBeInTheDocument();
   });
 });

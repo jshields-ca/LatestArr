@@ -209,7 +209,8 @@ describe("BackupsPage", () => {
     await screen.findByText("Before upgrade");
     const row = screen.getByText("Before upgrade").closest("li") as HTMLElement;
     render(<ConfirmHost />);
-    await user.click(within(row).getByRole("button", { name: /^Delete the backup/ }));
+    await user.click(within(row).getByRole("button", { name: /^More actions for the backup/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
     await user.click(await screen.findByRole("button", { name: "Delete backup" }));
     await waitFor(() => expect(screen.queryByText("Before upgrade")).not.toBeInTheDocument());
   });

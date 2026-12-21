@@ -6,7 +6,7 @@ import { Loader2, Pencil, Plus, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { ListRow, RowMoreMenu } from "@/components/list-row";
 import {
   Dialog,
   DialogContent,
@@ -670,14 +670,17 @@ function SmtpProfileRow({
             {testing ? <Loader2 className="animate-spin" /> : null}
             Test connection
           </Button>
-          {/* Together, so Delete never wraps onto a line of its own (#473). */}
-          <div className="flex items-center gap-2">
+          {/* Together, so More never wraps onto a line of its own (#473). */}
+          <div className="flex items-center gap-1">
             <EditSmtpProfileDialog profile={profile} onSaved={onChanged} />
-            <ConfirmDeleteButton
-              label={`Delete ${profile.name}`}
-              noun="email server"
-              consequence="Newsletters that send through it can't send until you choose another for them."
-              onConfirm={handleDelete}
+            <RowMoreMenu
+              name={profile.name}
+              remove={{
+                label: `Delete ${profile.name}`,
+                noun: "email server",
+                consequence: "Newsletters that send through it can't send until you choose another for them.",
+                onConfirm: handleDelete,
+              }}
             />
           </div>
         </>

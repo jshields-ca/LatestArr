@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_DESIGN_SETTINGS } from "@/lib/design";
 import { DesignsPage } from "./designs-page";
+import { chooseFromMore } from "@/test/more-menu";
 
 const fetchMock = vi.fn();
 
@@ -82,7 +83,7 @@ describe("DesignsPage", () => {
     await screen.findByText("Plex dark");
 
     fetchMock.mockResolvedValueOnce(jsonResponse(201, { template: { ...plexDark, id: "d3", name: "Plex dark (copy)" } }));
-    await user.click(screen.getByRole("button", { name: "Duplicate Plex dark" }));
+    await chooseFromMore(user, "Plex dark", "Duplicate");
 
     expect(await screen.findByText("Design editor")).toBeInTheDocument();
     const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
@@ -101,7 +102,7 @@ describe("DesignsPage", () => {
     expect(screen.getByRole("link", { name: "Edit Hand made" })).toHaveAttribute("href", "/designs/c1");
 
     fetchMock.mockResolvedValueOnce(jsonResponse(201, { template: { ...codeDesign, id: "c2" } }));
-    await user.click(screen.getByRole("button", { name: "Duplicate Hand made" }));
+    await chooseFromMore(user, "Hand made", "Duplicate");
     await screen.findByText("Design editor");
     const [, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toMatchObject({ mode: "code", compiledMjml: "<mjml />" });
@@ -117,8 +118,8 @@ describe("DesignsPage", () => {
     expect(await screen.findByText("Used by Weekly Digest")).toBeInTheDocument();
 
     render(<ConfirmHost />);
-    await user.click(screen.getByRole("button", { name: "Delete Plex dark" }));
-    expect(await screen.findByRole("alertdialog", { name: "Delete Plex dark?" })).toHaveTextContent("Its newsletter will use Default.");
+    await chooseFromMore(user, "Plex dark", "Delete…");
+    expect(await screen.findByRole("alertdialog", { name: "Delete Plex dark?" })).toHaveTextContent("Weekly Digest will use Default.");
   });
 
   it("has no accessibility violations", async () => {

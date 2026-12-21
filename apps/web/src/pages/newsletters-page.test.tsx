@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NewslettersPage } from "./newsletters-page";
 import { selectOption } from "@/test/select";
+import { chooseFromMore } from "@/test/more-menu";
 
 function renderPage() {
   return render(
@@ -1435,7 +1436,7 @@ describe("NewslettersPage", () => {
     await screen.findByText("Weekly digest");
 
     render(<ConfirmHost />);
-    await user.click(screen.getByRole("button", { name: "Delete Weekly digest" }));
+    await chooseFromMore(user, "Weekly digest", "Delete…");
     // The dialog says what goes with it.
     expect(await screen.findByRole("alertdialog", { name: "Delete Weekly digest?" })).toHaveTextContent("Its schedule and send history are deleted with it.");
     fetchMock.mockResolvedValueOnce({ status: 204, ok: true, json: () => Promise.resolve(undefined) });

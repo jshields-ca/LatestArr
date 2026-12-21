@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Copy, Eye, Loader2, Pencil, Plus } from "lucide-react";
 
 import { useHasRole } from "@/components/auth-provider";
-import { ConfirmDeleteButton, ListRow } from "@/components/list-row";
+import { DesignThumbnail } from "@/components/design-thumbnail";
+import { RowMoreMenu } from "@/components/list-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ListSkeleton } from "@/components/ui/skeleton";
@@ -100,13 +101,44 @@ function NewDesignDialog() {
   );
 }
 
-function ColorSwatches({ settings }: { settings: DesignSettings }) {
+// A design on the Designs page (#498): a drawing of its email's top, who
+// uses it, and one main action, with the rest under More.
+function DesignCard({
+  name,
+  badge,
+  thumbnail,
+  usedBy,
+  usedByNote,
+  main,
+  more,
+}: {
+  name: string;
+  badge?: string;
+  thumbnail: ReactNode;
+  usedBy: string[];
+  usedByNote?: string;
+  main: ReactNode;
+  more?: ReactNode;
+}) {
+  const count = usedBy.length;
   return (
-    <span className="flex items-center gap-1" aria-hidden="true">
-      {[settings.colors.accent, settings.colors.background, settings.colors.text].map((color, index) => (
-        <span key={index} className="size-4 rounded border border-border" style={{ backgroundColor: color }} />
-      ))}
-    </span>
+    <li className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
+      {thumbnail}
+      <div className="flex flex-1 flex-col gap-1 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate font-medium">{name}</p>
+          {badge ? <Badge variant="neutral">{badge}</Badge> : null}
+        </div>
+        <p className="text-sm text-muted-foreground" title={count > 0 ? usedBy.join(", ") : undefined}>
+          {count === 0 ? "Not used by any newsletter" : `Used by ${count === 1 ? usedBy[0] : `${count} newsletters`}`}
+          {usedByNote ? `. ${usedByNote}` : ""}
+        </p>
+        <div className="mt-auto flex items-center gap-1 pt-3">
+          {main}
+          <span className="ml-auto">{more}</span>
+        </div>
+      </div>
+    </li>
   );
 }
 
@@ -190,27 +222,24 @@ export function DesignsPage() {
       ) : null}
 
       {templates ? (
-        <div className="flex flex-col gap-3">
-          <ListRow
-            leading={<ColorSwatches settings={DEFAULT_DESIGN_SETTINGS} />}
-            primary={
-              <>
-                <p className="truncate font-medium">Default</p>
-                <Badge variant="neutral">Built in</Badge>
-              </>
-            }
-            secondary={<p className="text-sm text-muted-foreground">Used by any newsletter without its own design.</p>}
-            actions={
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Designs">
+          <DesignCard
+            name="Default"
+            badge="Built in"
+            thumbnail={<DesignThumbnail settings={DEFAULT_DESIGN_SETTINGS} />}
+            usedBy={newsletters.filter((n) => !n.templateId).map((n) => n.name)}
+            usedByNote="Any newsletter without its own design uses it."
+            main={
               !canEdit ? null : (
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={duplicating !== null}
                   onClick={() => void duplicate("default", "My design", DEFAULT_DESIGN_SETTINGS)}
-                  aria-label="Duplicate Default"
+                  aria-label="Duplicate Default to edit"
                 >
                   {duplicating === "default" ? <Loader2 className="animate-spin" /> : <Copy />}
-                  Duplicate
+                  Duplicate to edit
                 </Button>
               )
             }
@@ -219,61 +248,48 @@ export function DesignsPage() {
             const settings = withDesignDefaults(template.settings);
             const usedBy = usersOf(template);
             return (
-              <ListRow
+              <DesignCard
                 key={template.id}
-                leading={<ColorSwatches settings={settings} />}
-                primary={
-                  <>
-                    <p className="truncate font-medium">{template.name}</p>
-                    {template.mode === "code" ? <Badge variant="neutral">Code</Badge> : null}
-                  </>
+                name={template.name}
+                badge={template.mode === "code" ? "Code" : undefined}
+                thumbnail={<DesignThumbnail settings={settings} code={template.mode === "code"} />}
+                usedBy={usedBy}
+                main={
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to={`/designs/${template.id}`} aria-label={`${canEdit ? "Edit" : "View"} ${template.name}`}>
+                      {canEdit ? <Pencil /> : <Eye />}
+                      {canEdit ? "Edit" : "View"}
+                    </Link>
+                  </Button>
                 }
-                secondary={
-                  usedBy.length > 0 ? (
-                    <p className="truncate text-sm text-muted-foreground">Used by {usedBy.join(", ")}</p>
-                  ) : undefined
-                }
-                actions={
-                  <>
-                    <Button variant="outline" size="sm" asChild>
-                      <Link
-                        to={`/designs/${template.id}`}
-                        aria-label={`${canEdit ? "Edit" : "View"} ${template.name}`}
-                      >
-                        {canEdit ? <Pencil /> : <Eye />}
-                        {canEdit ? "Edit" : "View"}
-                      </Link>
-                    </Button>
-                    {!canEdit ? null : (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={duplicating !== null}
-                          onClick={() => void duplicate(template.id, `${template.name} (copy)`, settings, template)}
-                          aria-label={`Duplicate ${template.name}`}
-                        >
-                          {duplicating === template.id ? <Loader2 className="animate-spin" /> : <Copy />}
-                          Duplicate
-                        </Button>
-                        <ConfirmDeleteButton
-                          label={`Delete ${template.name}`}
-                          onConfirm={() => remove(template)}
-                          noun="design"
-                          consequence={
-                            usedBy.length > 0
-                              ? `${usedBy.length === 1 ? "Its newsletter" : `Its ${usedBy.length} newsletters`} will use Default.`
-                              : undefined
-                          }
-                      />
-                    </>
-                    )}
-                  </>
+                more={
+                  !canEdit ? null : (
+                    <RowMoreMenu
+                      name={template.name}
+                      actions={[
+                        {
+                          label: "Duplicate",
+                          icon: Copy,
+                          disabled: duplicating !== null,
+                          onSelect: () => void duplicate(template.id, `${template.name} (copy)`, settings, template),
+                        },
+                      ]}
+                      remove={{
+                        label: `Delete ${template.name}`,
+                        noun: "design",
+                        consequence:
+                          usedBy.length > 0
+                            ? `${usedBy.length === 1 ? `${usedBy[0]} will use Default.` : `Its ${usedBy.length} newsletters (${usedBy.join(", ")}) will use Default.`}`
+                            : undefined,
+                        onConfirm: () => remove(template),
+                      }}
+                    />
+                  )
                 }
               />
             );
           })}
-        </div>
+        </ul>
       ) : null}
     </div>
   );
