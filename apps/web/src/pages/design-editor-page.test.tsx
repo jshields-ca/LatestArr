@@ -157,6 +157,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
 
     fireEvent.input(screen.getByLabelText("Background"), { target: { value: "#181818" } });
     expect(await screen.findByText(/This design is already dark/)).toBeInTheDocument();
+    expect(screen.getByText(/Gmail.s iPhone app may still turn it light/)).toBeInTheDocument();
     expect(screen.queryByText(/Switch the preview to Dark to check it/)).not.toBeInTheDocument();
   });
 

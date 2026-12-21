@@ -1,6 +1,6 @@
 import type { NewItem } from "@latestarr/adapter-core";
 import Handlebars from "handlebars";
-import { formatDate, formatPeriod } from "./dates.js";
+import { formatDate, formatMediumDate, formatPeriod, formatShortDate } from "./dates.js";
 import { DEFAULT_WORDING, type Wording } from "./wording.js";
 import { renderNote } from "./notes.js";
 import { summaryText } from "./plain-text.js";
@@ -21,6 +21,10 @@ interface RenderableItem {
   overview?: string;
   addedAtFormatted: string;
   releaseDateFormatted?: string;
+  /** The same dates shorter, for the cards layout's date line, so it fits
+   * a phone on one line (#499): "Dec 20" and "Jun 4, 2026". */
+  addedAtShort: string;
+  releaseDateShort?: string;
   posterUrl?: string;
   /** A short badge for the item. Adapter-set NewItem.contentLabel (e.g.
    * "Ebook" vs "Comic", or "Audiobook" vs "Podcast") takes priority when
@@ -209,6 +213,8 @@ function toRenderable(item: NewItem, wording: Wording = DEFAULT_WORDING): Render
     overview: summaryText(item.overview),
     addedAtFormatted: formatDate(item.addedAt, undefined, dateOrder),
     releaseDateFormatted: item.releaseDate ? formatDate(item.releaseDate, undefined, dateOrder) : undefined,
+    addedAtShort: formatShortDate(item.addedAt, undefined, dateOrder),
+    releaseDateShort: item.releaseDate ? formatMediumDate(item.releaseDate, undefined, dateOrder) : undefined,
     // By the time this runs, a real send has already replaced this with a
     // `cid:...` reference (or dropped it) in apps/server/src/pipeline
     // /embed-images.ts — never a source's own (often credential-bearing)
@@ -347,6 +353,7 @@ function groupEpisodes(items: RenderableItem[]): RenderableItem[] {
       overviewLong: undefined,
       detailsLine: undefined,
       releaseDateFormatted: undefined,
+      releaseDateShort: undefined,
       episodes: inEpisodeOrder(series).slice(0, MAX_LISTED_EPISODES).map((episode) => ({
         subtitle: episode.subtitle,
         externalUrl: episode.externalUrl,

@@ -224,9 +224,8 @@ export function designContentVariables(settings: DesignSettings) {
   };
 }
 
-// The original palette's hand-tuned tint, border, and "subtle" shades. A
-// custom palette derives them by mixing instead.
-const DEFAULT_SUBTLE = "#9c8290";
+// The original palette's hand-tuned tint and border. A custom palette
+// derives them by mixing instead.
 const DEFAULT_ACCENT_TINT = "#fbe4ea";
 const DEFAULT_BORDER = "#e9dbe0";
 
@@ -262,6 +261,17 @@ interface Palette {
   border: string;
 }
 
+// The faintest text (dates, the footer, "and 3 more") is Secondary text
+// faded towards the background, but only while it still reads at 4.5:1 on
+// both the card and the page behind it (WCAG AA). Otherwise it's Secondary
+// text itself, set apart by size. The Default design's faded shade
+// (#9c8290) was 3.5:1, so Default now uses Secondary text here (#499).
+const MIN_TEXT_CONTRAST = 4.5;
+function subtleFor(muted: string, background: string, page: string): string {
+  const faded = mix(muted, background, 0.3);
+  return contrast(faded, background) >= MIN_TEXT_CONTRAST && contrast(faded, page) >= MIN_TEXT_CONTRAST ? faded : muted;
+}
+
 function paletteFor(settings: DesignSettings): Palette {
   // Lower-cased so the dark-mode rules below can match them in inline styles.
   const [accent, background, text, muted] = [
@@ -288,7 +298,7 @@ function paletteFor(settings: DesignSettings): Palette {
     text,
     muted,
     accentTint,
-    subtle: neutralDefault ? DEFAULT_SUBTLE : mix(muted, background, 0.3),
+    subtle: subtleFor(muted, background, page),
     border,
     labelText,
     labelBackground: own(settings.colors.labelBackground) ?? accentTint,
@@ -454,7 +464,8 @@ function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edg
     ],
     [[`[style*="color:${p.text}"]`], `color:${d.text} !important;`, false],
     [[`[style*="color:${p.muted}"]`], `color:${d.muted} !important;`, false],
-    [[`[style*="color:${p.subtle}"]`], `color:${d.subtle} !important;`, false],
+    // Left out when it's Secondary text itself, which the rule above covers.
+    ...(p.subtle === p.muted ? [] : [[[`[style*="color:${p.subtle}"]`], `color:${d.subtle} !important;`, false] as [string[], string, boolean]]),
     [[`[style*="color:${p.accent}"]`], `color:${d.accent} !important;`, false],
     [[`[style*="background:${p.accentTint}"]`], `background:${d.accentTint} !important;`, true],
     [[`[style*="solid ${p.border}"]`], `border-color:${d.border} !important;`, false],
@@ -551,7 +562,7 @@ function itemMarkup(settings: DesignSettings, p: Palette, font: string, withFall
     ? `{{#if isFallback}}<div style="font-size:12px;color:${p.subtle};margin-top:3px;">From the library</div>{{/if}}`
     : "";
   const pill = (text: string, extra = "") =>
-    `<span style="display:inline-block;font-size:11px;font-weight:600;color:${p.labelText};background:${p.labelBackground};border:1px solid ${p.labelBorder};border-radius:999px;padding:1px 8px;${extra}">${text}</span>`;
+    `<span style="display:inline-block;font-size:12px;font-weight:600;color:${p.labelText};background:${p.labelBackground};border:1px solid ${p.labelBorder};border-radius:999px;padding:1px 8px;${extra}">${text}</span>`;
   // A grouped series says how many episodes it stands for instead of its type.
   const badge = show.badge
     ? `{{#if episodeCount}} ${pill("{{episodeCount}} new episodes", "vertical-align:middle;")}{{else}}{{#if contentLabel}} ${pill("{{contentLabel}}", "vertical-align:middle;")}{{/if}}{{/if}}`
@@ -613,7 +624,7 @@ function itemMarkup(settings: DesignSettings, p: Palette, font: string, withFall
     lines.push(`          {{#if ${summary}}}<div style="font-size:14px;color:${p.text};margin-top:6px;line-height:1.45;">{{${summary}}}</div>{{/if}}`);
   }
   if (show.dates) {
-    lines.push(`          <div style="font-size:12px;color:${p.subtle};margin-top:6px;">Added {{addedAtFormatted}}{{#if releaseDateFormatted}} · Released {{releaseDateFormatted}}{{/if}}</div>`);
+    lines.push(`          <div style="font-size:12px;color:${p.subtle};margin-top:6px;">Added {{addedAtShort}}{{#if releaseDateShort}} · Out {{releaseDateShort}}{{/if}}</div>`);
   }
   if (fallbackNote) lines.push(`          ${fallbackNote}`);
   lines.push(`        </td>`, `        </tr>`, `        </table>`);
