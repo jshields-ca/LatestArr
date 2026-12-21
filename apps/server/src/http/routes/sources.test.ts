@@ -376,6 +376,18 @@ describe("full source lifecycle", () => {
     ]);
   });
 
+  it("says why a source couldn't list its users", async () => {
+    const id = await createSource();
+    mockFetch.mockResolvedValueOnce(jsonResponse({}, false, 401));
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/sources/${id}/users`,
+      cookies: { latestarr_session: sessionCookie },
+    });
+    expect(response.statusCode).toBe(502);
+    expect(response.json().error).toMatch(/Tautulli/);
+  });
+
   it("404s listing users for a source kind that doesn't support it", async () => {
     const createResponse = await app.inject({
       method: "POST",

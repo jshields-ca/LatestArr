@@ -336,9 +336,15 @@ export function registerSourceRoutes(app: FastifyInstance, db: Db): void {
         return reply.code(404).send({ error: `${row.kind} sources don't support listing users` });
       }
 
-      const users = await adapter.listUsers(configOf(db, row));
-
-      return reply.send({ users });
+      // A source that can't list its users says why (Pley signed in on its
+      // own page, or a non-admin account), which the import dialog shows.
+      try {
+        const users = await adapter.listUsers(configOf(db, row));
+        return reply.send({ users });
+      } catch (err) {
+        request.log.warn({ err, sourceId: row.id }, `Couldn't list the users of source "${row.name}"`);
+        return reply.code(502).send({ error: err instanceof Error ? err.message : "Couldn't list the source's users" });
+      }
     });
   });
 }
