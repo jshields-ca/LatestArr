@@ -1,6 +1,15 @@
 import { isSignInError } from "@latestarr/adapter-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearProofs, fetchImage, proofAddress, serverProof, signIn, verifyServer } from "./pley-client.js";
+import {
+  authorizationUrl,
+  clearProofs,
+  fetchImage,
+  getAuthorizationServer,
+  proofAddress,
+  serverProof,
+  signIn,
+  verifyServer,
+} from "./pley-client.js";
 
 const mockFetch = vi.fn();
 
@@ -137,7 +146,7 @@ describe("verifyServer", () => {
   });
 
   it("doesn't check a session from a Pley older than proofs", async () => {
-    await verifyServer("http://pley.lan:7539", { token: "tok", username: "jo", serverId: "srv1" });
+    await verifyServer("http://pley.lan:7539", { serverId: "srv1" });
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });
@@ -151,5 +160,54 @@ describe("fetchImage", () => {
     const image = await fetchImage("http://pley.lan:7539", "tok", "http://pley.lan:7539/api/items/1/images/poster?w=300");
     expect(image).toEqual({ data: new Uint8Array([1, 2]), contentType: "image/jpeg" });
     expect((mockFetch.mock.calls[0]![1] as RequestInit).headers).toMatchObject({ Authorization: "Bearer tok" });
+  });
+});
+
+describe("getAuthorizationServer", () => {
+  const base = "http://pley.lan:7539";
+  function answer(body: Record<string, unknown>) {
+    mockFetch.mockResolvedValueOnce(jsonResponse(body));
+    return getAuthorizationServer(base);
+  }
+
+  it("keeps only the consent page's path, on the address it was asked at, without following redirects", async () => {
+    await expect(
+      answer({ issuer: base, authorization_endpoint: `${base}/oauth/authorize?x=1`, client_id_metadata_document_supported: true }),
+    ).resolves.toEqual({ issuer: base, authorizationPath: "/oauth/authorize?x=1", thirdPartyApps: true });
+    const [url, init] = mockFetch.mock.calls[0] as [URL, RequestInit];
+    expect(String(url)).toBe(`${base}/.well-known/oauth-authorization-server`);
+    expect(init.redirect).toBe("error");
+  });
+
+  it("refuses a server that names another address as itself", async () => {
+    await expect(answer({ issuer: "https://elsewhere.example", authorization_endpoint: "https://elsewhere.example/oauth/authorize" })).rejects.toThrow(
+      "The server at http://pley.lan:7539 says it's https://elsewhere.example",
+    );
+    await expect(answer({ authorization_endpoint: `${base}/oauth/authorize` })).rejects.toThrow("didn't say where Pley's sign-in page is");
+  });
+
+  it("refuses a sign-in page on another address, or one that isn't a web page", async () => {
+    await expect(answer({ issuer: base, authorization_endpoint: "https://evil.example/oauth/authorize" })).rejects.toThrow(
+      "another address (https://evil.example)",
+    );
+    await expect(answer({ issuer: base, authorization_endpoint: "javascript:alert(1)" })).rejects.toThrow("another address");
+    await expect(answer({ issuer: base, authorization_endpoint: 42 })).rejects.toThrow("didn't say where its sign-in page is");
+  });
+
+  it("only ever asks a web address", async () => {
+    for (const address of ["file:///etc/passwd", "ftp://pley.lan/", "data:text/plain,hi"]) {
+      await expect(getAuthorizationServer(address)).rejects.toThrow("has to start with http:// or https://");
+    }
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("authorizationUrl", () => {
+  it("puts the path on the origin it's given, so a path can never name a host", () => {
+    expect(String(authorizationUrl("https://pley.example.com", { authorizationPath: "/oauth/authorize?a=b" }))).toBe(
+      "https://pley.example.com/oauth/authorize?a=b",
+    );
+    expect(authorizationUrl("https://pley.example.com", { authorizationPath: "//evil.example/x" }).origin).toBe("https://pley.example.com");
+    expect(() => authorizationUrl("javascript:alert(1)", { authorizationPath: "/" })).toThrow("http:// or https://");
   });
 });

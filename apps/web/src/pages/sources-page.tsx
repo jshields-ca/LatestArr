@@ -42,12 +42,15 @@ import {
   ApiError,
   createSource,
   deleteSource,
+  getPleyOAuth,
   listSourceKinds,
   listSources,
+  startPleySignIn,
   testSourceConnection,
   updateSource,
   type SourceConnection,
 } from "@/lib/api";
+import { pleyMessage, takePleyOutcome } from "@/lib/pley-sign-in";
 import { isWatchGroupOn, kindGroupsOf, toggledWatchKinds, watchSummary } from "@/lib/source-kinds";
 import { guardClose, saveShortcutRef, useUnsavedChanges } from "@/lib/unsaved-changes";
 import { cn } from "@/lib/utils";
@@ -243,6 +246,77 @@ function OpdsHint({ id, label }: { id: string; label: string }) {
   );
 }
 
+// Pley signs in two ways (#526): with a username and password, which works
+// for any Pley LatestArr can reach, or on Pley's own page, which needs
+// LatestArr at a public https address. Whether the second is possible is
+// asked only once a Pley source is in view.
+type PleyOAuthState = { available: boolean; reason?: string };
+
+function usePleyOAuth(active: boolean): PleyOAuthState | null {
+  const [state, setState] = useState<PleyOAuthState | null>(null);
+  useEffect(() => {
+    if (!active || state) return;
+    getPleyOAuth()
+      .then(setState)
+      .catch(() => setState({ available: false, reason: "LatestArr couldn't check whether Pley's page can be used." }));
+  }, [active, state]);
+  return state;
+}
+
+// The browser leaves LatestArr for Pley's page, and comes back to Sources.
+// Only ever to a web address, whatever the server answered.
+function goToPley(url: string) {
+  if (!/^https?:\/\//i.test(url)) throw new Error("LatestArr was given an address for Pley's page that isn't a web address.");
+  window.location.assign(url);
+}
+
+function PleyMethodField({
+  method,
+  onChange,
+  oauth,
+  disabled,
+}: {
+  method: "password" | "page";
+  onChange: (method: "password" | "page") => void;
+  oauth: PleyOAuthState | null;
+  disabled: boolean;
+}) {
+  const pageOff = !oauth?.available;
+  return (
+    <fieldset className="flex flex-col gap-2" disabled={disabled}>
+      <legend className="mb-1.5 text-sm font-medium leading-none">Sign in</legend>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="radio" name="pley-method" checked={method === "password"} onChange={() => onChange("password")} className="mt-1" />
+        <span>
+          With a username and password
+          <span className="block text-xs text-muted-foreground">Works with any Pley that LatestArr can reach.</span>
+        </span>
+      </label>
+      <label className={cn("flex items-start gap-2 text-sm", pageOff && "text-muted-foreground")}>
+        <input
+          type="radio"
+          name="pley-method"
+          checked={method === "page"}
+          onChange={() => onChange("page")}
+          disabled={pageOff}
+          aria-describedby="pley-page-hint"
+          className="mt-1"
+        />
+        <span>
+          On Pley&apos;s page
+          <span id="pley-page-hint" className="block text-xs text-muted-foreground">
+            {oauth === null
+              ? "Checking whether it can be used here…"
+              : oauth.available
+                ? "You sign in on Pley's own page, and LatestArr gets access to the libraries only. Pley's administrator turns on apps by other publishers first, under Settings, Server, Apps. User import isn't possible this way."
+                : oauth.reason}
+          </span>
+        </span>
+      </label>
+    </fieldset>
+  );
+}
+
 // When a sign-in needs another field (Pley's two-step code), the cursor
 // goes there, beside the error that asks for it.
 function focusNeededField(err: unknown, idPrefix: string) {
@@ -372,10 +446,15 @@ function AddSourceDialog({
   const [publicUrl, setPublicUrl] = useState("");
   const [kind, setKind] = useState(kinds[0] ?? "tautulli");
   const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
+  // Until the admin picks one, Pley's page is the default where it works.
+  const [chosenPleyMethod, setPleyMethod] = useState<"password" | "page" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const config = KIND_CONFIG[kind] ?? FALLBACK_CONFIG;
+  const pleyOAuth = usePleyOAuth(open && kind === "pley");
+  const pleyMethod = chosenPleyMethod ?? (pleyOAuth?.available ? "page" : "password");
+  const onPleysPage = kind === "pley" && pleyMethod === "page";
 
   function reset() {
     setName("");
@@ -383,6 +462,7 @@ function AddSourceDialog({
     setPublicUrl("");
     setKind(kinds[0] ?? "tautulli");
     setCredentialValues({});
+    setPleyMethod(null);
     setError(null);
   }
 
@@ -395,6 +475,16 @@ function AddSourceDialog({
     event.preventDefault();
     setError(null);
     setSubmitting(true);
+    if (onPleysPage) {
+      try {
+        const { url } = await startPleySignIn({ name, baseUrl, ...(publicUrl.trim() && { publicUrl: publicUrl.trim() }) });
+        goToPley(url);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+        setSubmitting(false);
+      }
+      return;
+    }
     try {
       const { source } = await createSource({
         name,
@@ -502,7 +592,10 @@ function AddSourceDialog({
             />
             <PublicUrlHint id="source-public-url-hint" kind={kind} />
           </div>
-          {config.fields.map((field) => (
+          {kind === "pley" ? (
+            <PleyMethodField method={pleyMethod} onChange={setPleyMethod} oauth={pleyOAuth} disabled={submitting} />
+          ) : null}
+          {(onPleysPage ? [] : config.fields).map((field) => (
             <div className="flex flex-col gap-1.5" key={field.key}>
               <Label htmlFor={`source-field-${field.key}`}>{field.label}</Label>
               <Input
@@ -523,7 +616,7 @@ function AddSourceDialog({
             </div>
           ))}
           {config.opdsHint ? <OpdsHint id="source-opds-hint" label={config.label} /> : null}
-          {config.fieldHint ? (
+          {config.fieldHint && !onPleysPage ? (
             <p id="source-field-hint" className="text-xs text-muted-foreground">
               {config.fieldHint}
             </p>
@@ -541,7 +634,7 @@ function AddSourceDialog({
           <DialogFooter>
             <Button type="submit" disabled={submitting}>
               {submitting ? <Loader2 className="animate-spin" /> : null}
-              Add source
+              {onPleysPage ? "Continue to Pley" : "Add source"}
             </Button>
           </DialogFooter>
         </form>
@@ -567,6 +660,7 @@ function EditSourceDialog({
   const [error, setError] = useState<string | null>(null);
 
   const config = KIND_CONFIG[source.kind] ?? FALLBACK_CONFIG;
+  const pleyOAuth = usePleyOAuth(open && source.kind === "pley");
   const watchKindsChanged = JSON.stringify(watchKinds) !== JSON.stringify(source.watchKinds ?? null);
 
   function openWithCurrentValues(next: boolean) {
@@ -616,6 +710,18 @@ function EditSourceDialog({
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
       focusNeededField(err, "edit-source-field");
     } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function signInOnPleysPage() {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { url } = await startPleySignIn({ sourceId: source.id });
+      goToPley(url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
       setSubmitting(false);
     }
   }
@@ -708,6 +814,25 @@ function EditSourceDialog({
           ) : null}
           {config.signsIn && config.fieldHint ? (
             <p className="text-xs text-muted-foreground">{config.fieldHint}</p>
+          ) : null}
+          {source.kind === "pley" && pleyOAuth?.available ? (
+            <div className="flex flex-col items-start gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={submitting || dirty}
+                aria-describedby={`edit-source-pley-page-hint-${source.id}`}
+                onClick={() => void signInOnPleysPage()}
+              >
+                Sign in again on Pley&apos;s page
+              </Button>
+              <p id={`edit-source-pley-page-hint-${source.id}`} className="text-xs text-muted-foreground">
+                {dirty
+                  ? "Save or undo your changes first."
+                  : "Instead of a username and password: LatestArr gets access to the libraries only. User import isn't possible this way."}
+              </p>
+            </div>
           ) : null}
 
           {error ? (
@@ -844,6 +969,14 @@ export function SourcesPage() {
   const [sources, setSources] = useState<SourceConnection[] | null>(null);
   const [kinds, setKinds] = useState<string[]>(FALLBACK_KINDS);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Back from Pley's sign-in page (#526): say how it went, once.
+  useEffect(() => {
+    const outcome = takePleyOutcome();
+    if (!outcome) return;
+    const { ok, title, description } = pleyMessage(outcome);
+    toast({ variant: ok ? "success" : "destructive", title, description });
+  }, []);
 
   useEffect(() => {
     listSources()

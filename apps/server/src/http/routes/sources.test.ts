@@ -130,6 +130,19 @@ describe("POST /sources", () => {
     expect(response.statusCode).toBe(400);
   });
 
+  it("rejects a baseUrl that isn't an http:// or https:// address", async () => {
+    for (const baseUrl of ["file:///etc/passwd", "ftp://tautulli.local/", "data:text/plain,hi"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/sources",
+        cookies: { latestarr_session: sessionCookie },
+        payload: { name: "x", kind: "tautulli", baseUrl, credentials: {} },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toContain("http:// or https://");
+    }
+  });
+
   it("creates a source and never returns the encrypted credentials", async () => {
     const response = await app.inject({
       method: "POST",
@@ -374,6 +387,18 @@ describe("full source lifecycle", () => {
     expect(response.json().users).toEqual([
       { externalId: "1", username: "alice", email: "alice@example.com" },
     ]);
+  });
+
+  it("says why a source couldn't list its users", async () => {
+    const id = await createSource();
+    mockFetch.mockResolvedValueOnce(jsonResponse({}, false, 401));
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/sources/${id}/users`,
+      cookies: { latestarr_session: sessionCookie },
+    });
+    expect(response.statusCode).toBe(502);
+    expect(response.json().error).toMatch(/Tautulli/);
   });
 
   it("404s listing users for a source kind that doesn't support it", async () => {

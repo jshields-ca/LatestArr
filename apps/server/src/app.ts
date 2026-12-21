@@ -29,6 +29,7 @@ import { registerRecipientGroupRoutes } from "./http/routes/recipient-groups.js"
 import { registerRecipientRoutes } from "./http/routes/recipients.js";
 import { registerUnsubscribeRoutes } from "./http/routes/unsubscribe.js";
 import { registerSmtpProfileRoutes } from "./http/routes/smtp-profiles.js";
+import { registerPleyOAuthRoutes } from "./http/routes/pley-oauth.js";
 import { registerSourceRoutes } from "./http/routes/sources.js";
 import { registerSystemMailRoutes } from "./http/routes/system-mail.js";
 import { registerTemplateRoutes } from "./http/routes/templates.js";
@@ -206,6 +207,7 @@ export async function buildApp(
       registerAuthRoutes(api, db, { oidcEnabled: loadOidcConfigFromEnv() !== null });
       registerOidcRoutes(api, db);
       registerSourceRoutes(api, db);
+      registerPleyOAuthRoutes(api, db);
       registerSmtpProfileRoutes(api, db);
       registerRecipientRoutes(api, db);
       registerRecipientGroupRoutes(api, db);

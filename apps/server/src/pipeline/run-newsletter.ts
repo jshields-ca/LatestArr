@@ -59,6 +59,7 @@ import {
 import { resolveLogo } from "./design-logo.js";
 import { sendFailureAlert } from "../notifications/alerts.js";
 import { getEncryptionKey } from "../secrets.js";
+import { credentialSaver } from "./source-credentials.js";
 
 export type SendTrigger = "manual" | "scheduled" | "catch-up";
 
@@ -116,6 +117,7 @@ interface LinkedSource {
   source: SourceConnectionRow;
   adapter: SourceAdapter;
   credentials: Record<string, string>;
+  saveCredentials: (credentials: Record<string, string>) => Promise<void>;
 }
 
 async function resolveLinkedSources(db: Db, newsletter: Newsletter, log: Logger): Promise<LinkedSource[]> {
@@ -147,7 +149,7 @@ async function resolveLinkedSources(db: Db, newsletter: Newsletter, log: Logger)
       string,
       string
     >;
-    resolved.push({ link, source, adapter, credentials });
+    resolved.push({ link, source, adapter, credentials, saveCredentials: credentialSaver(db, source.id, log) });
   }
 
   return resolved;
@@ -189,11 +191,12 @@ async function resolveServerIds(linkedSources: LinkedSource[], log: Logger): Pro
   if (candidates.length < 2) return serverIds;
 
   await Promise.all(
-    candidates.map(async ({ source, adapter, credentials }) => {
+    candidates.map(async ({ source, adapter, credentials, saveCredentials }) => {
       const config: SourceConnectionConfig = {
         baseUrl: source.baseUrl,
         publicUrl: source.publicUrl ?? undefined,
         credentials,
+        saveCredentials,
       };
       const serverId = await adapter.getServerId!(config).catch(() => undefined);
       if (serverId) serverIds.set(source.id, serverId);
@@ -255,13 +258,14 @@ async function fetchRecentItemsFromSources(
   const sourceByItem = new Map<NewItem, ItemImageSource>();
   const readSourceIds: string[] = [];
 
-  for (const { link, source, adapter, credentials } of linkedSources) {
+  for (const { link, source, adapter, credentials, saveCredentials } of linkedSources) {
     const libraryIds = librariesFor(choices, source);
     if (libraryIds === null) continue;
     const config: SourceConnectionConfig = {
       baseUrl: source.baseUrl,
       publicUrl: source.publicUrl ?? undefined,
       credentials,
+      saveCredentials,
     };
     // Set by the adapter when it stopped at its safety cap, so the warning
     // only appears when items may really have been missed.
@@ -341,7 +345,7 @@ async function fetchPopularItemsFromSources(
   const items: NewItem[] = [];
   const sourceByItem = new Map<NewItem, ItemImageSource>();
 
-  for (const { link, source, adapter, credentials } of linkedSources) {
+  for (const { link, source, adapter, credentials, saveCredentials } of linkedSources) {
     const fetchPopular = adapter.fetchPopularItems;
     if (!fetchPopular) continue;
     const libraryIds = librariesFor(choices, source);
@@ -350,6 +354,7 @@ async function fetchPopularItemsFromSources(
       baseUrl: source.baseUrl,
       publicUrl: source.publicUrl ?? undefined,
       credentials,
+      saveCredentials,
     };
     const sourceItems = await fetchFromSource(log, source, () =>
       fetchPopular.call(adapter, config, {

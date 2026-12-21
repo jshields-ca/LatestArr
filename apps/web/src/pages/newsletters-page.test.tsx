@@ -1150,6 +1150,8 @@ describe("NewslettersPage", () => {
     expect(await screen.findByRole("group", { name: "Content" })).toHaveTextContent("Changes here save as you make them.");
   });
 
+  // Clears two fields and types a 20-character address: about 2s alone, and
+  // over the 5s default on a busy runner (5.2s on Node 24 in CI).
   it("sets, changes and clears From name and Reply-to, keeping a From address set elsewhere (#489)", async () => {
     const user = userEvent.setup();
     const withSender = {
@@ -1189,7 +1191,7 @@ describe("NewslettersPage", () => {
       fromEmail: "films@example.com",
       replyTo: "requests@example.com",
     });
-  });
+  }, 20_000);
 
   // Opens a dialog and two selects: over the 5s default on a busy runner.
   it("sets a From address at the email server's domain, and says when another domain won't be accepted (#491)", async () => {

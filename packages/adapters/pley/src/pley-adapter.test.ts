@@ -1,6 +1,6 @@
 import type { SourceConnectionConfig } from "@latestarr/adapter-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pleyAdapter } from "./pley-adapter.js";
+import { clearRefreshes, completeOAuthSignIn, pleyAdapter } from "./pley-adapter.js";
 import { clearProofs, serverProof } from "./pley-client.js";
 
 const mockFetch = vi.fn();
@@ -129,6 +129,7 @@ function route(url: URL) {
 
 beforeEach(() => {
   clearProofs();
+  clearRefreshes();
   mockFetch.mockImplementation(async (url: URL | string) => route(new URL(String(url))));
   vi.stubGlobal("fetch", mockFetch);
 });
@@ -301,5 +302,140 @@ describe("pleyAdapter", () => {
     mockFetch.mockRejectedValue(new Error("down"));
     clearProofs();
     await expect(pleyAdapter.releaseCredentials!(config)).resolves.toBeUndefined();
+  });
+});
+
+// Signed in through Pley's own page (#526): a one-hour access token and a
+// refresh token that works once.
+describe("pleyAdapter with an OAuth sign-in", () => {
+  const grant = (overrides: Record<string, string> = {}) => ({
+    accessToken: "at1",
+    refreshToken: "rt1",
+    expiresAt: String(Date.now() + 30 * 60_000),
+    clientId: "https://latestarr.example.com/api/pley/client.json",
+    username: "jo",
+    serverId: "srv1",
+    proofId: "s1",
+    proofKey,
+    ...overrides,
+  });
+
+  // Pley's token endpoint: rt1 -> at2/rt2, rt2 -> at3/rt3, a token used twice ends it.
+  function tokenServer(options: { refuseAccess?: string } = {}) {
+    const used = new Set<string>();
+    mockFetch.mockImplementation(async (input: URL | string, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/oauth/token") {
+        const form = new URLSearchParams(String(init.body));
+        const token = form.get("refresh_token")!;
+        if (used.has(token)) return json({ error: "invalid_grant", error_description: "refresh token used again" }, 400);
+        used.add(token);
+        const n = Number(token.slice(2)) + 1;
+        return json({ access_token: `at${n}`, refresh_token: `rt${n}`, expires_in: 3600, server_id: "srv1", proof_id: "s1", proof_key: proofKey });
+      }
+      if (url.pathname === "/api/oauth/revoke") return json({}, 200);
+      const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+      if (auth && auth === `Bearer ${options.refuseAccess}`) return json({ code: "unauthorized" }, 401);
+      return route(url);
+    });
+    return used;
+  }
+
+  function tokenCalls() {
+    return mockFetch.mock.calls.filter(([url]) => new URL(String(url)).pathname === "/api/oauth/token");
+  }
+
+  it("uses the access token while it lasts", async () => {
+    tokenServer();
+    const config = { baseUrl: "http://pley.lan:7539", credentials: grant() };
+    await pleyAdapter.listLibraries(config);
+    expect(tokenCalls()).toHaveLength(0);
+    const call = mockFetch.mock.calls.find(([url]) => new URL(String(url)).pathname === "/api/libraries")!;
+    expect((call[1] as RequestInit).headers).toMatchObject({ Authorization: "Bearer at1" });
+  });
+
+  it("renews an expired access token, keeps the new tokens and saves them", async () => {
+    tokenServer();
+    const saved: Record<string, string>[] = [];
+    const config = {
+      baseUrl: "http://pley.lan:7539",
+      credentials: grant({ expiresAt: String(Date.now() - 1000) }),
+      saveCredentials: async (credentials: Record<string, string>) => void saved.push(credentials),
+    };
+    await pleyAdapter.listLibraries(config);
+    expect(new URLSearchParams(String((tokenCalls()[0]![1] as RequestInit).body)).get("client_id")).toBe(grant().clientId);
+    expect(saved).toEqual([expect.objectContaining({ accessToken: "at2", refreshToken: "rt2", username: "jo", proofId: "s1" })]);
+    expect(config.credentials).toMatchObject({ accessToken: "at2", refreshToken: "rt2" });
+    // The refresh token went out only after a fresh proof.
+    const paths = mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname);
+    expect(paths.indexOf("/api/server")).toBeLessThan(paths.indexOf("/api/oauth/token"));
+  });
+
+  it("refreshes once when two uses hold the same expired token", async () => {
+    tokenServer();
+    const expired = grant({ expiresAt: String(Date.now() - 1000) });
+    const first = { baseUrl: "http://pley.lan:7539", credentials: { ...expired } };
+    const second = { baseUrl: "http://pley.lan:7539", credentials: { ...expired } };
+    await Promise.all([pleyAdapter.listLibraries(first), pleyAdapter.listLibraries(second)]);
+    // And a use that read the credentials before they were saved later.
+    const stale = { baseUrl: "http://pley.lan:7539", credentials: { ...expired } };
+    await pleyAdapter.listLibraries(stale);
+    expect(tokenCalls()).toHaveLength(1);
+    expect(stale.credentials.refreshToken).toBe("rt2");
+  });
+
+  it("renews and tries again when Pley refuses the access token", async () => {
+    tokenServer({ refuseAccess: "at1" });
+    const config = { baseUrl: "http://pley.lan:7539", credentials: grant() };
+    expect(await pleyAdapter.listLibraries(config)).toHaveLength(4);
+    expect(tokenCalls()).toHaveLength(1);
+  });
+
+  it("says the sign-in ended when Pley refuses the refresh token", async () => {
+    const used = tokenServer();
+    used.add("rt1");
+    const result = await pleyAdapter.testConnection({ baseUrl: "http://pley.lan:7539", credentials: grant({ expiresAt: "0" }) });
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/sign in again/) });
+  });
+
+  it("can't list Pley's users", async () => {
+    tokenServer();
+    await expect(pleyAdapter.listUsers!({ baseUrl: "http://pley.lan:7539", credentials: grant() })).rejects.toThrow(
+      /username and password/,
+    );
+  });
+
+  it("signs the app out when the source is deleted", async () => {
+    tokenServer();
+    await pleyAdapter.releaseCredentials!({ baseUrl: "http://pley.lan:7539", credentials: grant() });
+    const revoke = mockFetch.mock.calls.find(([url]) => new URL(String(url)).pathname === "/api/oauth/revoke")!;
+    expect(Object.fromEntries(new URLSearchParams(String((revoke[1] as RequestInit).body)))).toEqual({
+      token: "rt1",
+      client_id: grant().clientId,
+    });
+  });
+
+  it("finishes a sign-in from the code Pley sends back", async () => {
+    mockFetch.mockImplementation(async (input: URL | string, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/oauth/token") {
+        expect(Object.fromEntries(new URLSearchParams(String(init.body)))).toEqual({
+          grant_type: "authorization_code",
+          code: "c0de",
+          client_id: "https://latestarr.example.com/api/pley/client.json",
+          code_verifier: "v".repeat(43),
+          redirect_uri: "https://latestarr.example.com/api/pley/callback",
+        });
+        return json({ access_token: "at1", refresh_token: "rt1", expires_in: 3600, server_id: "srv1", proof_id: "s1", proof_key: proofKey });
+      }
+      return route(url);
+    });
+    const stored = await completeOAuthSignIn("http://pley.lan:7539", {
+      code: "c0de",
+      verifier: "v".repeat(43),
+      clientId: "https://latestarr.example.com/api/pley/client.json",
+      redirectUri: "https://latestarr.example.com/api/pley/callback",
+    });
+    expect(stored).toMatchObject({ accessToken: "at1", refreshToken: "rt1", username: "jo", serverId: "srv1", proofId: "s1" });
   });
 });

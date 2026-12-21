@@ -197,6 +197,12 @@ export interface SourceConnectionConfig {
    * today's behavior for a fully-public single-server setup. */
   publicUrl?: string;
   credentials: Record<string, string>;
+  /** Saves credentials the adapter had to change: a sign-in whose tokens
+   *  are replaced as they're used (Pley's OAuth refresh tokens each work
+   *  once, #526), so the next use starts from the new ones. The adapter also
+   *  updates `credentials` in place, for the rest of this use. Absent where
+   *  nothing is saved. */
+  saveCredentials?: (credentials: Record<string, string>) => Promise<void>;
   options?: Record<string, unknown>;
 }
 

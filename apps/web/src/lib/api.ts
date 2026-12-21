@@ -346,6 +346,20 @@ export function createSource(input: CreateSourceInput): Promise<{ source: Source
   });
 }
 
+/** Whether a Pley source can sign in on Pley's own page (#526), and if
+ *  not, why. */
+export function getPleyOAuth(): Promise<{ available: boolean; reason?: string; clientId?: string; redirectUri?: string }> {
+  return apiFetch("/pley/oauth");
+}
+
+/** Starts a sign-in on Pley's page, for a new source or an existing one;
+ *  answers with where to send the browser. */
+export function startPleySignIn(
+  input: { sourceId: string } | { name: string; baseUrl: string; publicUrl?: string },
+): Promise<{ url: string }> {
+  return apiFetch("/pley/authorize", { method: "POST", body: JSON.stringify(input) });
+}
+
 export function updateSource(
   id: string,
   input: {
