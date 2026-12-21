@@ -71,12 +71,17 @@ const DOCS_SLUG: Record<string, string> = {
   grimmory: "booklore-family",
   audiobookshelf: "audiobookshelf",
   romm: "romm",
+  pley: "pley",
 };
 
 interface SourceKindField {
   key: string;
   label: string;
   type?: string;
+  /** May be left blank (Pley's two-step code). */
+  optional?: boolean;
+  autoComplete?: string;
+  inputMode?: "numeric";
 }
 
 interface SourceKindConfig {
@@ -89,6 +94,9 @@ interface SourceKindConfig {
   opdsHint?: boolean;
   /** Where to find the credential, shown under its field. */
   fieldHint?: string;
+  /** The fields are a sign-in LatestArr makes once, keeping only what the
+   *  server gives back (Pley, #526), so they're never shown filled in. */
+  signsIn?: true;
   /** Not confirmed on a real server yet: the add dialog asks for reports.
    *  A string names the part still unconfirmed, when the rest is. */
   needsTesters?: true | string;
@@ -174,6 +182,21 @@ const KIND_CONFIG: Record<string, SourceKindConfig> = {
     description: "Connect to a RomM server.",
     fields: [{ key: "token", label: "RomM client API token", type: "password" }],
   },
+  pley: {
+    label: "Pley",
+    examples: { name: "Home Pley", baseUrl: "http://localhost:7539", publicUrl: "https://pley.example.com" },
+    description: "Connect to a Pley server for movies, TV, music, and audiobooks.",
+    // Autofill would offer LatestArr's own sign-in here, which isn't Pley's.
+    fields: [
+      { key: "username", label: "Pley username", autoComplete: "off" },
+      { key: "password", label: "Pley password", type: "password", autoComplete: "new-password" },
+      { key: "code", label: "Two-step code (if the account uses it)", optional: true, autoComplete: "one-time-code", inputMode: "numeric" },
+    ],
+    fieldHint:
+      "LatestArr signs in once and keeps only that sign-in, never the password. It lasts until it goes 90 days unused. Use an account that can see the libraries you want in newsletters; an administrator's can also import Pley's users as recipients.",
+    signsIn: true,
+    needsTesters: true,
+  },
 };
 
 const FALLBACK_CONFIG: SourceKindConfig = {
@@ -196,6 +219,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   grimmory: BookOpen,
   audiobookshelf: Headphones,
   romm: Gamepad2,
+  pley: Clapperboard,
 };
 
 function kindLabel(kind: string): string {
@@ -217,6 +241,14 @@ function OpdsHint({ id, label }: { id: string; label: string }) {
       Use an OPDS account, not your {label} sign-in. Create one in {label}&apos;s settings, under OPDS.
     </p>
   );
+}
+
+// When a sign-in needs another field (Pley's two-step code), the cursor
+// goes there, beside the error that asks for it.
+function focusNeededField(err: unknown, idPrefix: string) {
+  const needs = err instanceof ApiError ? (err.body as { needs?: unknown } | undefined)?.needs : undefined;
+  if (typeof needs !== "string") return;
+  requestAnimationFrame(() => document.getElementById(`${idPrefix}-${needs}`)?.focus());
 }
 
 function TestersNote({ label, part }: { label: string; part?: string }) {
@@ -377,6 +409,7 @@ function AddSourceDialog({
       toast({ variant: "success", title: "Source added", description: `${source.name} is ready to connect.` });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      focusNeededField(err, "source-field");
     } finally {
       setSubmitting(false);
     }
@@ -475,7 +508,9 @@ function AddSourceDialog({
               <Input
                 id={`source-field-${field.key}`}
                 type={field.type ?? "text"}
-                required
+                required={!field.optional}
+                autoComplete={field.autoComplete}
+                inputMode={field.inputMode}
                 value={credentialValues[field.key] ?? ""}
                 onChange={(e) =>
                   setCredentialValues((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -553,9 +588,15 @@ function EditSourceDialog({
     // Credentials are a full replace (they're never returned decrypted, so
     // there's nothing to merge partial edits into) — either leave every
     // field blank to keep what's already stored, or fill in all of them.
+    const required = config.fields.filter((f) => !f.optional);
     const filledCount = config.fields.filter((f) => credentialValues[f.key]).length;
-    if (filledCount > 0 && filledCount < config.fields.length) {
-      setError("Fill in every credential field, or leave them all blank to keep the current ones.");
+    const requiredFilled = required.filter((f) => credentialValues[f.key]).length;
+    if (filledCount > 0 && requiredFilled < required.length) {
+      setError(
+        config.signsIn
+          ? "Fill in the username and password to sign in again, or leave them blank to keep the current sign-in."
+          : "Fill in every credential field, or leave them all blank to keep the current ones.",
+      );
       return;
     }
 
@@ -573,6 +614,7 @@ function EditSourceDialog({
       toast({ variant: "success", title: "Source updated" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      focusNeededField(err, "edit-source-field");
     } finally {
       setSubmitting(false);
     }
@@ -643,10 +685,15 @@ function EditSourceDialog({
           />
           {config.fields.map((field) => (
             <div className="flex flex-col gap-1.5" key={field.key}>
-              <Label htmlFor={`edit-source-field-${field.key}`}>{field.label} (leave blank to keep current)</Label>
+              <Label htmlFor={`edit-source-field-${field.key}`}>
+                {field.label}
+                {field.optional ? null : config.signsIn ? " (leave blank to keep the current sign-in)" : " (leave blank to keep current)"}
+              </Label>
               <Input
                 id={`edit-source-field-${field.key}`}
                 type={field.type ?? "text"}
+                autoComplete={field.autoComplete}
+                inputMode={field.inputMode}
                 value={credentialValues[field.key] ?? ""}
                 onChange={(e) =>
                   setCredentialValues((prev) => ({ ...prev, [field.key]: e.target.value }))
@@ -658,6 +705,9 @@ function EditSourceDialog({
           ))}
           {config.opdsHint ? (
             <OpdsHint id={`edit-source-opds-hint-${source.id}`} label={config.label} />
+          ) : null}
+          {config.signsIn && config.fieldHint ? (
+            <p className="text-xs text-muted-foreground">{config.fieldHint}</p>
           ) : null}
 
           {error ? (
