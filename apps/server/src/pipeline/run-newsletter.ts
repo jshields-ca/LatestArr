@@ -56,6 +56,7 @@ import {
   unsubscribeUrlTemplate,
   withoutPlaceholder,
 } from "../mailer/unsubscribe.js";
+import { resolveButtonIcons } from "./button-icons.js";
 import { resolveLogo } from "./design-logo.js";
 import { sendFailureAlert } from "../notifications/alerts.js";
 import { getEncryptionKey } from "../secrets.js";
@@ -504,6 +505,10 @@ async function renderNewsletterContent(
       : Promise.resolve(EMPTY_FETCHED_ITEMS),
   ]);
   const logo = await resolveLogo(db, settings, { fetchUrls: !forPreview, log });
+  const buttons = await resolveButtonIcons(settings, buildNewsletterSourceButtons(linkedSources), {
+    fetchUrls: !forPreview,
+    log,
+  });
   const popularPlaceholders = preparePosterPlaceholders(popular.items);
   const fallbackPlaceholders = preparePosterPlaceholders(fallback.items);
 
@@ -515,7 +520,7 @@ async function renderNewsletterContent(
     fallbackItems: fallbackPlaceholders.items,
     sourceLinksByContentType: buildSourceLinksByContentType(linkedSources),
     publicLinksByContentType: buildSourceLinksByContentType(linkedSources, { publicOnly: true }),
-    sourceButtons: buildNewsletterSourceButtons(linkedSources),
+    sourceButtons: buttons.sourceButtons,
     generatedAt,
     timeZone: newsletter.timezone,
     lookbackDays: newsletter.lookbackDays,
@@ -523,6 +528,7 @@ async function renderNewsletterContent(
     unsubscribeUrl: unsubscribeUrlTemplate(unsubscribeOrigin()),
     unsubscribeByReply: Boolean(await unsubscribeReplyFor(db, newsletter)),
     ...content,
+    ctas: buttons.ctas,
   });
 
   const allPlaceholders = new Map([
@@ -535,7 +541,7 @@ async function renderNewsletterContent(
   return {
     html: resolved.html,
     text: htmlToPlainText(resolved.html),
-    attachments: [...logo.attachments, ...resolved.attachments],
+    attachments: [...logo.attachments, ...buttons.attachments, ...resolved.attachments],
     items,
     wording: content.wording,
   };

@@ -27,5 +27,10 @@ use here.
 These are also each individually the trademark of their respective project;
 this notice and CC BY 4.0 cover redistribution of the icon file itself, not
 any trademark rights, and use here is solely to identify/represent the
-corresponding source in LatestArr's UI (nominative use), not to imply
+corresponding source in LatestArr's UI and on the buttons that link to it
+in a newsletter (nominative use), not to imply
 endorsement by, or affiliation with, any of these projects.
+
+The server keeps an identical copy of each file's contents in
+`apps/server/src/render/button-icon-art.ts`, which draws them as PNGs for
+button icons in emails (#403). Update both together.

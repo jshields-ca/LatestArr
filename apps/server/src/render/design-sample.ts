@@ -1,4 +1,5 @@
 import type { NewItem } from "@latestarr/adapter-core";
+import type { CtaContext } from "../pipeline/button-icons.js";
 import { buildDesignMjml, DESIGN_KINDS, type DesignSettings, designContentVariables, expandDarkModeMarker } from "./design.js";
 import { type LogoContext, renderMjmlTemplate } from "./mjml-template.js";
 import { buildSourceButtons, type SourceButton, type SourceButtonInput } from "./source-buttons.js";
@@ -177,6 +178,9 @@ export async function renderDesignSample(
   mjml?: string,
   sources: SourceButtonInput[] = [],
   logo?: LogoContext,
+  // The buttons with their icons (#403), as pipeline/button-icons.ts
+  // resolves them from the design and sampleSourceButtons(sources).
+  buttons?: { ctas: CtaContext[]; sourceButtons: SourceButton[] },
 ): Promise<string> {
   const now = new Date();
   const items = sampleItems(now);
@@ -189,12 +193,13 @@ export async function renderDesignSample(
     // empty sections look (there's no sample audiobook, for example).
     sourceLinksByContentType: Object.fromEntries(DESIGN_KINDS.map((kind) => [kind, "https://example.com/library"])),
     publicLinksByContentType: Object.fromEntries(DESIGN_KINDS.map((kind) => [kind, "https://example.com/library"])),
-    sourceButtons: sampleSourceButtons(sources),
+    sourceButtons: buttons?.sourceButtons ?? sampleSourceButtons(sources),
     generatedAt: now,
     lookbackDays: 7,
     logo,
     // Every real email has one (#383); the sample's goes nowhere.
     unsubscribeUrl: "https://example.com/unsubscribe",
     ...designContentVariables(settings),
+    ...(buttons && { ctas: buttons.ctas }),
   });
 }
