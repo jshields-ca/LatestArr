@@ -189,7 +189,7 @@ describe("BackupsPage", () => {
     const weeks = screen.getByLabelText("Weeks");
     await user.clear(weeks);
     await user.type(weeks, "8");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
       enabled: true,
       scheduleCron: "0 3 * * *",

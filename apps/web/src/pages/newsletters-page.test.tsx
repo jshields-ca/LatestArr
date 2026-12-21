@@ -379,7 +379,7 @@ describe("NewslettersPage", () => {
 
       expect(await screen.findByText("Newsletter added, but not everything was connected")).toBeInTheDocument();
       expect(screen.getByText("Couldn't connect Home Tautulli. Open Weekly digest to try again.")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false })).toBeInTheDocument();
     },
     60000,
   );
@@ -583,7 +583,7 @@ describe("NewslettersPage", () => {
       renderPage();
       await screen.findByText("Weekly digest");
 
-      await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       expect(await screen.findByText("No sources linked yet.")).toBeInTheDocument();
 
       // History is a separate tab now, holding only the send-run list.
@@ -628,14 +628,14 @@ describe("NewslettersPage", () => {
 
     mockRoutes(routes([linked]));
     const { unmount } = renderPage();
-    await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Remove Home Tautulli from newsletter");
     expect(screen.queryByText(/each new item is listed once/)).not.toBeInTheDocument();
     unmount();
 
     mockRoutes(routes([linked, plex]));
     renderPage();
-    await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     expect(await screen.findByText(/each new item is listed once, with Plex's details and links/)).toBeInTheDocument();
   });
 
@@ -670,7 +670,7 @@ describe("NewslettersPage", () => {
     });
     mockRoutes(routes);
     const { container } = renderPage();
-    await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     const includes = await screen.findByRole("group", { name: "What Home Plex includes" });
     const button = (name: string) => within(includes).getByRole("button", { name });
@@ -723,7 +723,7 @@ describe("NewslettersPage", () => {
       }),
     );
     renderPage();
-    await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     const includes = await screen.findByRole("group", { name: "What Home Plex includes" });
     await user.click(within(includes).getByRole("button", { name: "Music" }));
 
@@ -765,7 +765,7 @@ describe("NewslettersPage", () => {
         }),
       );
       renderPage();
-      await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       await screen.findByLabelText("Remove Home Plex from newsletter");
       return user;
     }
@@ -825,7 +825,7 @@ describe("NewslettersPage", () => {
         }),
       );
       renderPage();
-      await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       await user.click(await screen.findByRole("button", { name: "Change which libraries this newsletter reads from Home Plex" }));
       const panel = await screen.findByRole("dialog", { name: "Libraries from Home Plex" });
       expect(
@@ -850,7 +850,7 @@ describe("NewslettersPage", () => {
         throw new Error(`Unexpected fetch to ${url}`);
       });
       renderPage();
-      await user.click(await screen.findByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(await screen.findByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       const toggle = await screen.findByRole("switch", { name: "Show each item once across servers" });
       expect(toggle).not.toBeChecked();
       await user.click(toggle);
@@ -913,7 +913,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Name");
 
     fetchMock.mockResolvedValueOnce(
@@ -939,7 +939,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Name");
 
     fetchMock.mockResolvedValueOnce(
@@ -970,7 +970,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Name");
 
     let resolveSend!: (value: unknown) => void;
@@ -1003,7 +1003,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Name");
 
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { sendRunId: "run1" }));
@@ -1060,7 +1060,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await user.click(screen.getByRole("tab", { name: "History" }));
 
     expect(await screen.findByText("Sent (empty)")).toBeInTheDocument();
@@ -1107,7 +1107,7 @@ describe("NewslettersPage", () => {
     );
     const { container } = renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await user.click(screen.getByRole("tab", { name: "History" }));
     await screen.findByText("Sent");
 
@@ -1166,7 +1166,7 @@ describe("NewslettersPage", () => {
       );
       renderPage();
       await screen.findByText("Weekly digest");
-      await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       await screen.findByLabelText("Design");
 
       fetchMock.mockResolvedValueOnce(jsonResponse(200, { newsletter: { ...weeklyDigest, templateId: "t1" } }));
@@ -1199,7 +1199,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     expect(await screen.findByText(/Default has no intro or buttons/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Font")).not.toBeInTheDocument();
@@ -1222,7 +1222,7 @@ describe("NewslettersPage", () => {
     // Opening a newsletter (expanding its row) lands on the Details tab,
     // which now holds the name/schedule fields that used to live only in
     // a separate "Edit newsletter" dialog.
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     expect(await screen.findByLabelText("Name")).toHaveValue("Weekly digest");
     // weeklyDigest.scheduleCron is "0 8 * * 1" — weekly, Monday, 08:00.
     expect(screen.getByLabelText("Repeats")).toHaveTextContent("Every week");
@@ -1257,7 +1257,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     const delivery = await screen.findByRole("group", { name: "Delivery" });
     const fromName = within(delivery).getByLabelText("From name (optional)");
@@ -1295,7 +1295,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     const delivery = await screen.findByRole("group", { name: "Delivery" });
     const fromEmail = within(delivery).getByLabelText("From address (optional)");
@@ -1328,7 +1328,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     const delivery = await screen.findByRole("group", { name: "Delivery" });
     expect(within(delivery).getByLabelText("From address (optional)")).toHaveValue("films@elsewhere.example");
@@ -1368,7 +1368,7 @@ describe("NewslettersPage", () => {
     renderPage();
     await screen.findByText("Weekly digest");
 
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     expect(await screen.findByLabelText("Cron expression")).toHaveValue("*/15 * * * *");
     expect(screen.queryByLabelText("Repeats")).not.toBeInTheDocument();
   });
@@ -1387,7 +1387,7 @@ describe("NewslettersPage", () => {
       renderPage();
       await screen.findByText("Weekly digest");
 
-      await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
       await screen.findByLabelText("Name");
       selectOption(screen.getByLabelText("Repeats"), "Every day");
       fireEvent.change(screen.getByLabelText("At"), { target: { value: "10:30" } });
@@ -1426,7 +1426,7 @@ describe("NewslettersPage", () => {
       );
       renderPage();
       await screen.findByText("Weekly digest");
-      await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+      await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
       const toggle = await screen.findByRole("switch", { name: "Skip scheduled sends when there's nothing new" });
       expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -1557,7 +1557,7 @@ describe("NewslettersPage", () => {
     );
     const { container } = renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Design");
 
     expect(await axe(container)).toHaveNoViolations();
@@ -1579,7 +1579,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
 
     // Details is the default tab and holds every editable field — the
     // send-run list stays out of it entirely.
@@ -1605,7 +1605,7 @@ describe("NewslettersPage", () => {
     );
     renderPage();
     await screen.findByText("Weekly digest");
-    await user.click(screen.getByRole("button", { name: /Weekly digest.*lookback/, expanded: false }));
+    await user.click(screen.getByRole("button", { name: /Weekly digest.*Last 7 days/, expanded: false }));
     await screen.findByLabelText("Name");
 
     await user.click(screen.getByRole("tab", { name: "Details" }));

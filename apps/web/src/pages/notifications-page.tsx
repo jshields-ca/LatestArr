@@ -8,7 +8,7 @@ import { CardsSkeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SaveActions } from "@/components/ui/save-actions";
+import { SaveBar } from "@/components/ui/save-bar";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { SettingRow } from "@/components/ui/setting-row";
@@ -71,13 +71,18 @@ export function NotificationsPage() {
     setWebhookUrl("");
   }
 
+  // The saved settings, with the same suggestions filled in as on load.
+  function startFrom(settings: NotificationSettings, profiles: SmtpProfile[]) {
+    applySaved(settings);
+    if (!settings.email.to && auth?.user?.email) setEmailTo(auth.user.email);
+    if (!settings.email.smtpProfileId && profiles.length === 1) setSmtpProfileId(profiles[0]!.id);
+  }
+
   useEffect(() => {
     Promise.all([getNotificationSettings(), listSmtpProfiles()])
       .then(([{ settings }, { smtpProfiles: profiles }]) => {
-        applySaved(settings);
         setSmtpProfiles(profiles);
-        if (!settings.email.to && auth?.user?.email) setEmailTo(auth.user.email);
-        if (!settings.email.smtpProfileId && profiles.length === 1) setSmtpProfileId(profiles[0]!.id);
+        startFrom(settings, profiles);
       })
       .catch((err) => setLoadError(err instanceof ApiError ? err.message : "Couldn't load alert settings."));
     // Load once; the signed-in email only seeds an empty field.
@@ -298,7 +303,7 @@ export function NotificationsPage() {
             </ul>
           ) : null}
 
-          <SaveActions dirty={dirty} saving={saving} label="Save" align="start">
+          <div>
             <Button
               type="button"
               variant="outline"
@@ -308,7 +313,9 @@ export function NotificationsPage() {
               {testing ? <Loader2 className="animate-spin" /> : <BellRing />}
               Send test alert
             </Button>
-          </SaveActions>
+          </div>
+
+          <SaveBar dirty={dirty} saving={saving} onDiscard={() => startFrom(saved, smtpProfiles)} />
         </form>
       ) : null}
     </div>

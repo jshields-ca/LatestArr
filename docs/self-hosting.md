@@ -372,7 +372,7 @@ A newsletter row also warns when it **won't send**: no email server, no sources,
   The confirmation shows how many people, and who.
 - **The result:** their results are added to the same send, which counts as sent once everyone has it.
 - **Who can use it:** editors and admins. Each use is logged.
-- **Which send:** only the newsletter's latest send, while it's within the lookback window. After that, use **Send now**.
+- **Which send:** only the newsletter's latest send, while it's no older than the newsletter's **Include items added in the last** days. After that, use **Send now**.
 - **One possible duplicate:** if LatestArr stopped mid-send, the person it was sending to at that moment may have got the email without it being recorded.
 - **Storage:** LatestArr keeps each newsletter's latest send's images so it can send them again. They're removed when the next send goes out.
 

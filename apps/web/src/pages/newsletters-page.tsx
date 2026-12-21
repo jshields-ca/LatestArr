@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SaveActions } from "@/components/ui/save-actions";
+import { SaveBar } from "@/components/ui/save-bar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
@@ -1100,12 +1100,15 @@ function NewsletterDetailsForm({
   smtpProfiles,
   dateOrder,
   onSaved,
+  onDiscard,
 }: {
   newsletter: Newsletter;
   smtpProfiles: SmtpProfile[];
   /** Its design's date order, for the subject preview (#390). */
   dateOrder?: DesignDateOrder;
   onSaved: (newsletter: Newsletter) => void;
+  /** Starts the form again from the saved newsletter. */
+  onDiscard: () => void;
 }) {
   const [name, setName] = useState(newsletter.name);
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>(
@@ -1259,7 +1262,7 @@ function NewsletterDetailsForm({
             <div className="flex flex-col gap-0.5">
               <Label htmlFor={`${idPrefix}-skip-empty`}>Skip scheduled sends when there&apos;s nothing new</Label>
               <p id={`${idPrefix}-skip-empty-hint`} className="text-xs text-muted-foreground">
-                Nothing is emailed if nothing was added in the lookback window; History shows it as skipped. Send now
+                Nothing is emailed if nothing new was added in that time; History shows it as skipped. Send now
                 always sends.
               </p>
             </div>
@@ -1273,7 +1276,12 @@ function NewsletterDetailsForm({
         </p>
       ) : null}
 
-      <SaveActions dirty={dirty} saving={submitting} disabled={lookbackError !== null || subjectError !== null} align="start" />
+      <SaveBar
+        dirty={dirty}
+        saving={submitting}
+        disabled={lookbackError !== null || subjectError !== null}
+        onDiscard={onDiscard}
+      />
     </form>
   );
 }
@@ -1501,6 +1509,8 @@ function NewsletterCard({
   const canEdit = useHasRole("editor");
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState("details");
+  // Bumped by Discard, so the details form starts again from what's saved.
+  const [detailsFormVersion, setDetailsFormVersion] = useState(0);
   const [toggling, setToggling] = useState(false);
   const [detail, setDetail] = useState<NewsletterDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -1612,7 +1622,9 @@ function NewsletterCard({
           <span className="text-xs text-muted-foreground" aria-hidden="true">
             &middot;
           </span>
-          <span className="text-xs text-muted-foreground">{newsletter.lookbackDays}-day lookback</span>
+          <span className="text-xs text-muted-foreground">
+            {newsletter.lookbackDays === 1 ? "Last day" : `Last ${newsletter.lookbackDays} days`}
+          </span>
           <span className="basis-full" aria-hidden="true" />
           <NewsletterStatusLine
             newsletter={newsletter}
@@ -1727,6 +1739,8 @@ function NewsletterCard({
                 ) : null}
                 <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
                   <NewsletterDetailsForm
+                    key={detailsFormVersion}
+                    onDiscard={() => setDetailsFormVersion((version) => version + 1)}
                     newsletter={newsletter}
                     smtpProfiles={smtpProfiles}
                     dateOrder={allTemplates.find((t) => t.id === newsletter.templateId)?.settings?.wording?.dateOrder}
