@@ -1,23 +1,26 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import {
+  CalendarClock,
   CheckCircle2,
-  ChevronDown,
   Circle,
+  CircleAlert,
   ListChecks,
   Mail,
   Palette,
   Send,
   Server,
+  TriangleAlert,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { useHasRole } from "@/components/auth-provider";
+import { DateTime } from "@/components/date-time";
 import { SendRunHistoryList } from "@/components/send-run-history";
 import { SecurityUpdateBanner } from "@/components/update-notice";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { LoadingPlaceholder, Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -40,32 +43,9 @@ import {
   type SourceConnection,
   type Template,
 } from "@/lib/api";
+import { listProblems, newsletterProblems } from "@/lib/newsletter-readiness";
 import { cn } from "@/lib/utils";
-
-// Whether the setup checklist should default to its compact "Setup
-// complete" summary. It's set the first time the checklist is seen fully
-// done, and toggled again whenever the user expands/collapses it by hand —
-// so re-opening it to double-check something "sticks" for next time, but a
-// brand-new completion always starts collapsed rather than surprising a
-// returning user with a suddenly-expanded card.
-const CHECKLIST_EXPANDED_STORAGE_KEY = "latestarr:dashboard-checklist-expanded";
-
-function readStoredChecklistExpanded(): boolean {
-  try {
-    return window.localStorage.getItem(CHECKLIST_EXPANDED_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function writeStoredChecklistExpanded(expanded: boolean) {
-  try {
-    window.localStorage.setItem(CHECKLIST_EXPANDED_STORAGE_KEY, String(expanded));
-  } catch {
-    // Best-effort only — a private window or blocked storage just means the
-    // checklist won't remember its state across reloads.
-  }
-}
+import { NewsletterPreviewDialog } from "@/pages/newsletters-page";
 
 interface ChecklistItem {
   key: string;
@@ -99,10 +79,9 @@ function ChecklistRow({ item }: { item: ChecklistItem }) {
   );
 }
 
-// Every icon chip on this page — the stat tiles, the checklist header and
-// the Recent sends header — is one pattern: a rose icon on a neutral
-// circle. Colour is kept for meaning (#332), so only the checklist's
-// "done" chip is green.
+// Every icon chip on this page (the stat tiles and each card's header) is
+// one pattern: a rose icon on a neutral circle. Colour is kept for meaning
+// (#332), so only "Nothing needs attention" is green.
 const CARD_ICON_ACCENTS = {
   neutral: "bg-muted text-primary",
   emerald: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
@@ -132,22 +111,23 @@ function CardIconChip({
   );
 }
 
-// The dashboard as it is once set up: the title, the checklist's one-line
-// summary (admins), the tiles and Recent sends. A first run shows the
-// checklist instead of the tiles, and settles when it loads.
-function DashboardSkeleton({ showChecklist, tiles }: { showChecklist: boolean; tiles: number }) {
+// The dashboard as it is once set up: Coming up, the tiles and Recent
+// sends. A first run shows the checklist instead, and settles when it loads.
+function DashboardSkeleton({ tiles }: { tiles: number }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Dashboard" description={<Skeleton className="my-0.5 h-4 w-72 max-w-full" />} />
       <LoadingPlaceholder label="Loading dashboard..." className="flex flex-col gap-6">
-        {showChecklist ? (
-          <Card>
-            <div className="flex items-center gap-3 px-6 py-4">
-              <Skeleton className="size-9 rounded-lg" />
-              <Skeleton className="h-4 w-36" />
-            </div>
-          </Card>
-        ) : null}
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-3 space-y-0">
+            <Skeleton className="size-9 rounded-lg" />
+            <Skeleton className="h-4 w-28" />
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </CardContent>
+        </Card>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: tiles }, (_, i) => (
             <Card key={i}>
@@ -211,6 +191,171 @@ function StatCard({
 
 type RecentRun = SendRun & { newsletterName: string };
 
+function CardHeading({ icon, accent = "neutral", children }: { icon: LucideIcon; accent?: keyof typeof CARD_ICON_ACCENTS; children: string }) {
+  return (
+    <CardHeader className="flex flex-row items-center gap-3 space-y-0">
+      <CardIconChip icon={icon} accent={accent} />
+      <CardTitle>{children}</CardTitle>
+    </CardHeader>
+  );
+}
+
+// What goes out next (#512): every scheduled newsletter by its next send,
+// who it reaches, and a Preview of what it would send now.
+function ComingUp({ newsletters }: { newsletters: Newsletter[] }) {
+  const scheduled = newsletters
+    .filter((n) => n.isEnabled && n.summary?.nextSendAt)
+    .sort((a, b) => new Date(a.summary!.nextSendAt!).getTime() - new Date(b.summary!.nextSendAt!).getTime());
+  const paused = newsletters.filter((n) => !n.isEnabled).length;
+
+  return (
+    <Card>
+      <CardHeading icon={CalendarClock}>Coming up</CardHeading>
+      <CardContent className="flex flex-col gap-3">
+        {scheduled.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {newsletters.length === 0 ? "No newsletters yet. " : "Nothing is scheduled to send. "}
+            <Link to="/newsletters" className="text-foreground underline underline-offset-2">
+              {newsletters.length === 0 ? "Add one" : "Schedule one"}
+            </Link>{" "}
+            on Newsletters.
+          </p>
+        ) : (
+          <ul aria-label="Next sends" className="flex flex-col divide-y divide-border">
+            {scheduled.map((newsletter) => {
+              const problems = newsletterProblems(newsletter);
+              const recipients = newsletter.summary!.recipientCount;
+              return (
+                <li key={newsletter.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <Link to="/newsletters" className="truncate font-medium hover:underline">
+                      {newsletter.name}
+                    </Link>
+                    <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                      <DateTime value={newsletter.summary!.nextSendAt!} className="text-foreground" />
+                      {problems.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                          Won&apos;t send: {listProblems(problems)}
+                        </span>
+                      ) : (
+                        <span>
+                          To {recipients} {recipients === 1 ? "person" : "people"}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <NewsletterPreviewDialog newsletter={newsletter} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {paused > 0 && scheduled.length > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {paused} paused {paused === 1 ? "newsletter isn't" : "newsletters aren't"} shown.
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface AttentionItem {
+  key: string;
+  tone: "failed" | "warning";
+  title: string;
+  detail?: ReactNode;
+  href: string;
+  action: string;
+}
+
+// What's gone wrong or will stop a send (#512), most serious first.
+function attentionItems(newsletters: Newsletter[], sources: SourceConnection[]): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  for (const newsletter of newsletters) {
+    const lastRun = newsletter.summary?.lastRun;
+    if (lastRun && (lastRun.status === "failed" || lastRun.status === "partial_failure")) {
+      const at = lastRun.startedAt ?? lastRun.finishedAt;
+      items.push({
+        key: `run-${newsletter.id}`,
+        tone: lastRun.status === "failed" ? "failed" : "warning",
+        title: `${newsletter.name}: the last send ${lastRun.status === "failed" ? "failed" : "only partly sent"}`,
+        detail: at ? <DateTime value={at} /> : undefined,
+        href: "/newsletters",
+        action: "See its history",
+      });
+    }
+  }
+  for (const source of sources) {
+    if (source.status !== "error") continue;
+    items.push({
+      key: `source-${source.id}`,
+      tone: "failed",
+      title: `${source.name} can't be read`,
+      detail: source.lastError ?? undefined,
+      href: "/sources",
+      action: "Open Sources",
+    });
+  }
+  for (const newsletter of newsletters) {
+    const problems = newsletterProblems(newsletter);
+    if (!newsletter.isEnabled || problems.length === 0) continue;
+    items.push({
+      key: `ready-${newsletter.id}`,
+      tone: "warning",
+      title: `${newsletter.name} won't send: ${listProblems(problems)}`,
+      href: "/newsletters",
+      action: "Open Newsletters",
+    });
+  }
+  return items.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "failed" ? -1 : 1));
+}
+
+function NeedsAttention({ items }: { items: AttentionItem[] }) {
+  if (items.length === 0) {
+    return (
+      <Card>
+        <CardHeading icon={CheckCircle2} accent="emerald">
+          Nothing needs attention
+        </CardHeading>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardHeading icon={CircleAlert}>Needs attention</CardHeading>
+      <CardContent>
+        <ul aria-label="Needs attention" className="flex flex-col divide-y divide-border">
+          {items.map((item) => {
+            const Icon = item.tone === "failed" ? CircleAlert : TriangleAlert;
+            return (
+              <li key={item.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+                <Icon
+                  className={cn(
+                    "mt-0.5 size-4 shrink-0",
+                    item.tone === "failed" ? "text-destructive" : "text-amber-700 dark:text-amber-400",
+                  )}
+                  aria-hidden="true"
+                />
+                <div className="flex min-w-[min(16rem,70%)] flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-medium">{item.title}</span>
+                  {item.detail ? (
+                    <span className="break-words text-sm text-muted-foreground">{item.detail}</span>
+                  ) : null}
+                </div>
+                <Link to={item.href} className="ml-7 shrink-0 text-sm text-tertiary underline-offset-2 hover:underline sm:ml-0">
+                  {item.action}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const isAdmin = useHasRole("admin");
   const canEdit = useHasRole("editor");
@@ -225,12 +370,6 @@ export function DashboardPage() {
   const [alertsOn, setAlertsOn] = useState(false);
   const [userCount, setUserCount] = useState(1);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [checklistExpanded, setChecklistExpandedState] = useState(readStoredChecklistExpanded);
-
-  function setChecklistExpanded(expanded: boolean) {
-    setChecklistExpandedState(expanded);
-    writeStoredChecklistExpanded(expanded);
-  }
 
   useEffect(() => {
     function fail(err: unknown) {
@@ -301,7 +440,7 @@ export function DashboardPage() {
 
   if (loading) {
     return (
-      <DashboardSkeleton showChecklist={isAdmin} tiles={canEdit ? 4 : 3} />
+      <DashboardSkeleton tiles={canEdit ? 4 : 3} />
     );
   }
 
@@ -363,9 +502,11 @@ export function DashboardPage() {
   ];
 
   // Setting up is an admin's job, so editors and viewers skip the
-  // checklist and go straight to what's running.
+  // checklist and go straight to what's running. Once the required steps
+  // are done the checklist goes (#512); any optional step left is listed
+  // at the foot of the page instead.
   const requiredDone = !isAdmin || checklist.filter((item) => !item.optional).every((item) => item.done);
-  const showFullChecklist = !requiredDone || checklistExpanded;
+  const optionalLeft = isAdmin ? checklist.filter((item) => item.optional && !item.done) : [];
 
   const sourcesWithErrors = sources?.filter((s) => s.status === "error").length ?? 0;
   // "unconfigured" is a source nobody has tested yet (the Sources page's
@@ -379,64 +520,14 @@ export function DashboardPage() {
         : "All connected";
   const enabledNewsletters = newsletters?.filter((n) => n.isEnabled).length ?? 0;
 
-  // A single card that's a true accordion (one header, conditionally
-  // rendered content) rather than swapping between two differently-shaped
-  // Cards — collapsed, it's just the header row (icon chip + title +
-  // toggle), full width and one row tall, positioned above the stat tiles
-  // (not squeezed into half of a two-column row next to Recent sends) so a
-  // returning user's next action — or its completion — is the first thing
-  // under the page header. Before setup is done there's nothing to
-  // collapse to, so the toggle button and the icon's "done" color only
-  // show once `requiredDone`.
   const checklistSection = (
     <Card>
-      <CardHeader
-        className={cn(
-          "flex flex-row items-center justify-between gap-3 space-y-0",
-          !showFullChecklist && "py-4",
-        )}
-      >
-        <div className="flex items-center gap-3">
-          {/* The collapsed "Setup complete" summary gets the emerald
-              checkmark chip; both in-progress states ("Getting started"
-              and the re-expanded "Setup checklist") get the neutral
-              ListChecks chip — the icon reflects "is this the itemized
-              list or the completion confirmation", independent of
-              `requiredDone` alone. */}
-          <CardIconChip
-            icon={requiredDone && !showFullChecklist ? CheckCircle2 : ListChecks}
-            accent={requiredDone && !showFullChecklist ? "emerald" : "neutral"}
-          />
-          <CardTitle>
-            {!requiredDone ? "Getting started" : showFullChecklist ? "Setup checklist" : "Setup complete"}
-          </CardTitle>
-        </div>
-        {requiredDone ? (
-          showFullChecklist ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setChecklistExpanded(false)}
-              aria-label="Collapse setup checklist"
-            >
-              Collapse
-              <ChevronDown className="rotate-180" aria-hidden="true" />
-            </Button>
-          ) : (
-            <Button variant="ghost" size="sm" onClick={() => setChecklistExpanded(true)}>
-              Review checklist
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          )
-        ) : null}
-      </CardHeader>
-      {showFullChecklist ? (
-        <CardContent className="flex flex-col divide-y divide-border">
-          {checklist.map((item) => (
-            <ChecklistRow key={item.key} item={item} />
-          ))}
-        </CardContent>
-      ) : null}
+      <CardHeading icon={ListChecks}>Getting started</CardHeading>
+      <CardContent className="flex flex-col divide-y divide-border">
+        {checklist.map((item) => (
+          <ChecklistRow key={item.key} item={item} />
+        ))}
+      </CardContent>
     </Card>
   );
 
@@ -446,16 +537,21 @@ export function DashboardPage() {
         title="Dashboard"
         description={
           requiredDone
-            ? isAdmin
-              ? "Your setup is complete — here's what's running."
-              : "Here's what's running."
+            ? "What's going out next, and anything that needs you."
             : "Finish setting up LatestArr to send your first newsletter."
         }
       />
 
       <SecurityUpdateBanner />
 
-      {isAdmin ? checklistSection : null}
+      {requiredDone ? null : checklistSection}
+
+      {requiredDone ? (
+        <>
+          <ComingUp newsletters={newsletters ?? []} />
+          <NeedsAttention items={attentionItems(newsletters ?? [], sources ?? [])} />
+        </>
+      ) : null}
 
       {requiredDone ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -500,12 +596,20 @@ export function DashboardPage() {
 
       {requiredDone ? (
         <Card>
-          <CardHeader className="flex flex-row items-center gap-3 space-y-0">
-            <CardIconChip icon={Send} accent="neutral" />
-            <CardTitle>Recent sends</CardTitle>
-          </CardHeader>
+          <CardHeading icon={Send}>Recent sends</CardHeading>
           <CardContent>
             <SendRunHistoryList runs={recentRuns} error={null} />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {requiredDone && optionalLeft.length > 0 ? (
+        <Card>
+          <CardHeading icon={ListChecks}>Worth doing</CardHeading>
+          <CardContent className="flex flex-col divide-y divide-border">
+            {optionalLeft.map((item) => (
+              <ChecklistRow key={item.key} item={item} />
+            ))}
           </CardContent>
         </Card>
       ) : null}

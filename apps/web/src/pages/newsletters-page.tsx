@@ -1289,7 +1289,7 @@ function NewsletterDetailsForm({
 // Renders the next issue exactly as a send would (real items, template,
 // intro/footer/buttons) without emailing anyone, and can send that render
 // to a single address as a test.
-function NewsletterPreviewDialog({ newsletter, className }: { newsletter: Newsletter; className?: string }) {
+export function NewsletterPreviewDialog({ newsletter, className }: { newsletter: Newsletter; className?: string }) {
   const auth = useOptionalAuth();
   // Viewers can preview; sending a test is for editors and admins.
   const canSendTest = useHasRole("editor");
