@@ -444,12 +444,14 @@ function AddSourceDialog({
   const [publicUrl, setPublicUrl] = useState("");
   const [kind, setKind] = useState(kinds[0] ?? "tautulli");
   const [credentialValues, setCredentialValues] = useState<Record<string, string>>({});
-  const [pleyMethod, setPleyMethod] = useState<"password" | "page">("password");
+  // Until the admin picks one, Pley's page is the default where it works.
+  const [chosenPleyMethod, setPleyMethod] = useState<"password" | "page" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const config = KIND_CONFIG[kind] ?? FALLBACK_CONFIG;
   const pleyOAuth = usePleyOAuth(open && kind === "pley");
+  const pleyMethod = chosenPleyMethod ?? (pleyOAuth?.available ? "page" : "password");
   const onPleysPage = kind === "pley" && pleyMethod === "page";
 
   function reset() {
@@ -458,7 +460,7 @@ function AddSourceDialog({
     setPublicUrl("");
     setKind(kinds[0] ?? "tautulli");
     setCredentialValues({});
-    setPleyMethod("password");
+    setPleyMethod(null);
     setError(null);
   }
 

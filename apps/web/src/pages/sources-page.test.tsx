@@ -212,7 +212,7 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
     });
     afterEach(() => assign.mockReset());
 
-    it("sends the browser to Pley instead of asking for a password", async () => {
+    it("picks Pley's page where it works, and sends the browser there instead of asking for a password", async () => {
       const user = userEvent.setup();
       mockLoad({ sources: [] });
       render(<SourcesPage />);
@@ -222,8 +222,12 @@ describe("SourcesPage", { timeout: 30_000 }, () => {
       const dialog = await screen.findByRole("dialog");
       fetchMock.mockResolvedValueOnce(jsonResponse(200, { available: true }));
       selectOption(within(dialog).getByLabelText("Source type"), "Pley");
+      // Pley's page is picked for you where it works; a password stays one click away.
       const page = within(dialog).getByRole("radio", { name: /On Pley's page/ });
-      await waitFor(() => expect(page).toBeEnabled());
+      await waitFor(() => expect(page).toBeChecked());
+      expect(within(dialog).queryByLabelText("Pley password")).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole("radio", { name: /With a username and password/ }));
+      expect(within(dialog).getByLabelText("Pley password")).toBeInTheDocument();
       await user.click(page);
       expect(within(dialog).queryByLabelText("Pley password")).not.toBeInTheDocument();
 
