@@ -175,6 +175,7 @@ export interface SelectProps {
   value?: string | number | readonly string[];
   defaultValue?: string | number | readonly string[];
   "aria-label"?: string;
+  "aria-describedby"?: string;
   /** Synthesizes a native-style `{ target: { value } }` event, like the
    *  native `<select>` this component used to render directly. */
   onChange?: (event: { target: { value: string } }) => void;
@@ -193,6 +194,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       disabled,
       required,
       "aria-label": ariaLabel,
+      "aria-describedby": ariaDescribedBy,
     },
     ref,
   ) => {
@@ -220,7 +222,7 @@ const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
         name={name}
         required={required}
       >
-        <SelectTrigger id={id} ref={setRefs} className={className} aria-label={ariaLabel}>
+        <SelectTrigger id={id} ref={setRefs} className={className} aria-label={ariaLabel} aria-describedby={ariaDescribedBy}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

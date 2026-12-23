@@ -24,47 +24,97 @@ export function wordingSummary(wording: DesignWording): string {
   return renamed ? `${date}, ${renamed} renamed` : date;
 }
 
-/**
- * What a design calls each section, and which way round its dates go (#390).
- * Blank keeps the default name, shown as the placeholder.
- */
-export function DesignWordingFields({
-  wording,
-  onChange,
-}: {
-  wording: DesignWording;
-  onChange: (wording: DesignWording) => void;
-}) {
-  const setName = (key: DesignSectionNameKey, change: Partial<DesignSectionName>) =>
-    onChange({
-      ...wording,
-      sectionNames: { ...wording.sectionNames, [key]: { ...wording.sectionNames[key], ...change } },
-    });
+type WordingProps = { wording: DesignWording; onChange: (wording: DesignWording) => void };
 
-  // Films, and the day first. Everything else in British English is
-  // already the same.
+/** Which way round the design's dates go (#390). */
+export function DateOrderField({ wording, onChange }: WordingProps) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="design-date-order">Dates</Label>
+      <Select
+        id="design-date-order"
+        value={wording.dateOrder}
+        onChange={(e) => onChange({ ...wording, dateOrder: e.target.value as DesignDateOrder })}
+      >
+        {DATE_ORDERS.map((order) => (
+          <option key={order.value} value={order.value}>
+            {order.label}
+          </option>
+        ))}
+      </Select>
+      <p className="text-xs text-muted-foreground">In the email and its subject.</p>
+    </div>
+  );
+}
+
+/** A section's own name, and what one of its items is called. Blank keeps
+ *  the default, shown as the placeholder. */
+export function SectionNameInputs({ sectionKey, wording, onChange }: WordingProps & { sectionKey: DesignSectionNameKey }) {
+  const { plural, singular } = DEFAULT_SECTION_NAMES.find(({ key }) => key === sectionKey)!;
+  const name = wording.sectionNames[sectionKey];
+  const setName = (change: Partial<DesignSectionName>) =>
+    onChange({ ...wording, sectionNames: { ...wording.sectionNames, [sectionKey]: { ...name, ...change } } });
+  return (
+    <>
+      <Input
+        aria-label={`Name for ${plural}`}
+        placeholder={plural}
+        maxLength={MAX_SECTION_NAME_LENGTH}
+        value={name.plural}
+        onChange={(e) => setName({ plural: e.target.value })}
+      />
+      {singular ? (
+        <Input
+          aria-label={`Name for one of ${plural}`}
+          placeholder={name.plural.trim() ? "Worked out from the name" : singular}
+          maxLength={MAX_SECTION_NAME_LENGTH}
+          value={name.singular}
+          onChange={(e) => setName({ singular: e.target.value })}
+        />
+      ) : (
+        <span className="self-center text-xs text-muted-foreground">Counted as episodes</span>
+      )}
+    </>
+  );
+}
+
+/** Films, and the day first. Everything else in British English is already
+ *  the same. */
+export function UkEnglishButton({ wording, onChange }: WordingProps) {
   const ukEnglish =
     wording.dateOrder === "dayFirst" &&
     wording.sectionNames.movie.plural === "Films" &&
     wording.sectionNames.movie.singular === "Film";
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={ukEnglish}
+        onClick={() =>
+          onChange({
+            dateOrder: "dayFirst",
+            sectionNames: { ...wording.sectionNames, movie: { plural: "Films", singular: "Film" } },
+          })
+        }
+      >
+        Use UK English
+      </Button>
+      <span className="text-xs text-muted-foreground">Films, and the day first.</span>
+    </div>
+  );
+}
 
+/**
+ * A code design's wording, all together: what it calls each section, and
+ * which way round its dates go (#390). An options design has the same
+ * fields beside what they change.
+ */
+export function DesignWordingFields({ wording, onChange }: WordingProps) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="design-date-order">Dates</Label>
-        <Select
-          id="design-date-order"
-          value={wording.dateOrder}
-          onChange={(e) => onChange({ ...wording, dateOrder: e.target.value as DesignDateOrder })}
-        >
-          {DATE_ORDERS.map((order) => (
-            <option key={order.value} value={order.value}>
-              {order.label}
-            </option>
-          ))}
-        </Select>
-        <p className="text-xs text-muted-foreground">In the email and its subject.</p>
-      </div>
+      <DateOrderField wording={wording} onChange={onChange} />
 
       <div role="group" aria-labelledby="design-section-names" className="flex flex-col gap-2">
         <p id="design-section-names" className="text-sm font-medium">
@@ -81,48 +131,13 @@ export function DesignWordingFields({
           <span className="text-xs text-muted-foreground" aria-hidden="true">
             For one
           </span>
-          {DEFAULT_SECTION_NAMES.map(({ key, plural, singular }) => (
-            <div key={key} className="contents">
-              <Input
-                aria-label={`Name for ${plural}`}
-                placeholder={plural}
-                maxLength={MAX_SECTION_NAME_LENGTH}
-                value={wording.sectionNames[key].plural}
-                onChange={(e) => setName(key, { plural: e.target.value })}
-              />
-              {singular ? (
-                <Input
-                  aria-label={`Name for one of ${plural}`}
-                  placeholder={wording.sectionNames[key].plural.trim() ? "Worked out from the name" : singular}
-                  maxLength={MAX_SECTION_NAME_LENGTH}
-                  value={wording.sectionNames[key].singular}
-                  onChange={(e) => setName(key, { singular: e.target.value })}
-                />
-              ) : (
-                <span className="self-center text-xs text-muted-foreground">Counted as episodes</span>
-              )}
-            </div>
+          {DEFAULT_SECTION_NAMES.map(({ key }) => (
+            <SectionNameInputs key={key} sectionKey={key} wording={wording} onChange={onChange} />
           ))}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={ukEnglish}
-          onClick={() =>
-            onChange({
-              dateOrder: "dayFirst",
-              sectionNames: { ...wording.sectionNames, movie: { plural: "Films", singular: "Film" } },
-            })
-          }
-        >
-          Use UK English
-        </Button>
-        <span className="text-xs text-muted-foreground">Films, and the day first.</span>
-      </div>
+      <UkEnglishButton wording={wording} onChange={onChange} />
     </div>
   );
 }

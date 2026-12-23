@@ -113,6 +113,17 @@ function renderEditor(id = "d1") {
   );
 }
 
+/** Opens one of the design's parts from the list, from wherever it's open. */
+async function openPart(user: ReturnType<typeof userEvent.setup>, title: string) {
+  const back = screen.queryByRole("button", { name: "All parts" });
+  if (back) await user.click(back);
+  await user.click(screen.getByRole("button", { name: new RegExp(`^${title}\\b`) }));
+  expect(screen.getByRole("heading", { level: 2, name: title })).toHaveFocus();
+}
+
+/** What a part's row in the list says is set. */
+const row = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title}\\b`) });
+
 // Several tests type into fields and open dropdowns, which under jsdom can
 // take longer than the 5s default on a busy CI runner.
 describe("DesignEditorPage", { timeout: 30_000 }, () => {
@@ -151,8 +162,10 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
   });
 
   it("says a dark design looks the same in the Light and Dark previews", async () => {
+    const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Colours");
     expect(screen.getByText(/Switch the preview to Dark to check it/)).toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Background"), { target: { value: "#181818" } });
@@ -165,6 +178,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Colours");
     const hex = screen.getByLabelText("Background");
     expect(hex).toHaveValue("#ffffff");
     const background = () => previewBodies.at(-1)?.settings.colors.background;
@@ -189,6 +203,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Colours");
     const accent = screen.getByLabelText("Accent");
     const text = (screen.getByLabelText("Text") as HTMLInputElement).value;
 
@@ -213,7 +228,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
-    await user.click(screen.getByRole("tab", { name: "Content" }));
+    await openPart(user, "Intro");
     const intro = screen.getByLabelText("Intro (optional)") as HTMLTextAreaElement;
     await user.type(intro, "Hello there");
 
@@ -241,6 +256,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Items");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
     await user.click(screen.getByRole("radio", { name: /Grid/ }));
@@ -262,7 +278,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     const frame = await screen.findByTitle("Design preview");
 
-    const optionsColumn = screen.getByRole("tablist", { name: "Design options" }).closest("fieldset")!;
+    const optionsColumn = screen.getByRole("group", { name: "Design options" });
     const previewColumn = frame.closest("div.min-w-0")!;
     const show = within(screen.getByRole("group", { name: "Show" }));
     expect(show.getByRole("button", { name: "Options" })).toHaveAttribute("aria-pressed", "true");
@@ -308,13 +324,13 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Sections" }));
+    await openPart(user, "Sections");
     expect(screen.getByRole("switch", { name: "Group by type" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Move Books up" }));
 
     const order = within(screen.getByRole("list", { name: "Section order" }))
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
+      .getAllByRole("button", { name: /^Move .* up$/ })
+      .map((button) => button.getAttribute("aria-label")!.slice("Move ".length, -" up".length));
     expect(order).toEqual(["Movies", "Books", "TV", "Audiobooks", "Games", "Music", "Podcasts"]);
     await waitFor(() =>
       expect(previewBodies.at(-1)?.settings.sections.order).toEqual(["movie", "book", "tv_episode", "tv_season", "audiobook", "game", "album", "podcast_episode"]),
@@ -327,7 +343,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Sections" }));
+    await openPart(user, "Sections");
     const toggle = screen.getByRole("switch", { name: "Say how many more" });
     expect(toggle).toBeChecked();
     await user.click(toggle);
@@ -337,10 +353,12 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
   // #359: longer summaries, closer to a book's blurb.
   // #332: the email card's top edge.
   it("chooses an airmail stripe for the top edge", async () => {
+    const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
-    expect(screen.getByLabelText("Top edge")).toHaveTextContent("Solid line");
-    selectOption(screen.getByLabelText("Top edge"), "Airmail stripe");
+    await openPart(user, "Top edge");
+    expect(screen.getByRole("combobox", { name: "Top edge" })).toHaveTextContent("Solid line");
+    selectOption(screen.getByRole("combobox", { name: "Top edge" }), "Airmail stripe");
     await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdge).toBe("airmail"));
   });
 
@@ -349,6 +367,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Top edge");
 
     // Solid: one colour, following the accent until it's chosen.
     expect(screen.getByLabelText("Line colour")).toHaveValue("#c31d4c");
@@ -358,7 +377,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     await waitFor(() => expect(previewBodies.at(-1)?.settings.topEdgeColors).toEqual({ first: "#0b6e4f", second: null }));
 
     // Airmail: two, the first kept from the solid line.
-    selectOption(screen.getByLabelText("Top edge"), "Airmail stripe");
+    selectOption(screen.getByRole("combobox", { name: "Top edge" }), "Airmail stripe");
     expect(screen.getByLabelText("First dash")).toHaveValue("#0b6e4f");
     expect(screen.getByLabelText("Second dash")).toHaveValue("#2f5fb8");
     expect(screen.getByText("Airmail blue")).toBeInTheDocument();
@@ -383,7 +402,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Sections" }));
+    await openPart(user, "Items");
     selectOption(screen.getByLabelText("Summary length"), "About 6 lines (100 words)");
     await waitFor(() => expect(previewBodies.at(-1)?.settings.summaryLength).toBe("long"));
     await user.click(screen.getByRole("switch", { name: "Summary" }));
@@ -395,7 +414,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Sections" }));
+    await openPart(user, "Items");
     await user.click(screen.getByRole("switch", { name: "Group a show's new episodes" }));
     await waitFor(() => expect(previewBodies.at(-1)?.settings.sections.groupEpisodes).toBe(false));
   });
@@ -405,9 +424,9 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Content" }));
+    await openPart(user, "Intro");
     await user.type(screen.getByLabelText("Intro (optional)"), "Hey folks!");
-    await user.click(screen.getByRole("tab", { name: "Look" }));
+    await openPart(user, "Buttons");
     await user.click(screen.getByRole("button", { name: "Add button" }));
     await user.type(screen.getByLabelText("Button 1 label"), "Open Plex");
     expect(screen.getByText(/Add a label and a full link/)).toBeInTheDocument();
@@ -438,6 +457,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Buttons");
 
     await user.click(screen.getByRole("button", { name: "Add button" }));
     await user.type(screen.getByLabelText("Button 1 label"), "Request a film");
@@ -483,6 +503,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Colours");
     // Four advanced colours, and the top edge's line (#497).
     expect(screen.getAllByText("Follows the accent")).toHaveLength(5);
     // #394: every button starts outlined, so Button text has no effect yet.
@@ -491,6 +512,13 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     fireEvent.input(screen.getByLabelText("Button colour"), { target: { value: "#ffff00" } });
     await waitFor(() => expect(previewBodies.at(-1)?.settings.colors.buttonBackground).toBe("#ffff00"));
     expect(screen.getByRole("status")).toHaveTextContent("Button text on the button colour");
+
+    // The part it's in shows the same colour and the same warning.
+    await user.click(screen.getByRole("button", { name: "All parts" }));
+    expect(row("Buttons")).toHaveAccessibleName(/Some text may be hard to read/);
+    expect(row("Colours")).not.toHaveAccessibleName(/hard to read/);
+    await openPart(user, "Buttons");
+    expect(screen.getByLabelText("Button colour")).toHaveValue("#ffff00");
 
     selectOption(screen.getByLabelText("Shape"), "Pill");
     // Your buttons' style is offered once there's a button.
@@ -520,13 +548,18 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Colours");
     expect(screen.getByText("Follows Secondary text")).toBeInTheDocument();
     expect(screen.getByText("Follows the page tint")).toBeInTheDocument();
 
     fireEvent.input(screen.getByLabelText("Count text"), { target: { value: "#eeeeee" } });
     await waitFor(() => expect(previewBodies.at(-1)?.settings.colors.countText).toBe("#eeeeee"));
     expect(screen.getByRole("status")).toHaveTextContent("Count text on the count background");
-    expect(screen.getByText("4 main, 1 changed")).toBeInTheDocument();
+    // Still where it was while it's being changed, and first the next time.
+    expect(screen.queryByText("You changed these")).not.toBeInTheDocument();
+    await openPart(user, "Colours");
+    expect(within(screen.getByRole("group", { name: "You changed these" })).getByLabelText("Count text")).toHaveValue("#eeeeee");
+    expect(screen.getByText(/7 more follow the main colours/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Count text: use the default" }));
     await waitFor(() => expect(previewBodies.at(-1)?.settings.colors.countText).toBeNull());
@@ -540,6 +573,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Buttons");
 
     // One button has nothing to move past.
     await user.click(screen.getByRole("button", { name: "Add button" }));
@@ -570,7 +604,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const { container } = renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Content" }));
+    await openPart(user, "Notice");
     selectOption(screen.getByLabelText("Notice type"), "Warning");
     await user.type(screen.getByLabelText("Notice title"), "Maintenance on Saturday");
     await user.type(screen.getByLabelText("Notice text"), "Plex is down from 9 to 11 AM.");
@@ -583,16 +617,19 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
         placement: "beforeFooter",
       }),
     );
-    // The Text panel's summary says it has one.
-    expect(screen.getByText("Notice", { selector: "summary *" })).toBeInTheDocument();
     expect(await axe(container, { iframes: false })).toHaveNoViolations();
+    // Its row says what it is, and has moved to where the email shows it.
+    await user.click(screen.getByRole("button", { name: "All parts" }));
+    expect(row("Notice")).toHaveTextContent("Maintenance on Saturday");
+    const rows = within(screen.getByRole("region", { name: "From top to bottom" })).getAllByRole("button");
+    expect(rows.indexOf(row("Notice"))).toBe(rows.indexOf(row("Footer note")) - 1);
   });
 
   it("sets the intro and footer note alignment, and explains the formatting", async () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
-    await user.click(screen.getByRole("tab", { name: "Content" }));
+    await openPart(user, "Intro");
     expect(screen.getByLabelText("Intro (optional)")).toHaveAccessibleDescription(/\*\*bold\*\*/);
     // Said once for the panel, not under every box (#498).
     expect(screen.getAllByText(/type \*\*bold\*\*/)).toHaveLength(1);
@@ -600,8 +637,9 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const introAlign = within(screen.getByRole("group", { name: "Intro alignment" }));
     expect(introAlign.getByRole("button", { name: "Align left" })).toHaveAttribute("aria-pressed", "true");
     await user.click(introAlign.getByRole("button", { name: "Align centre" }));
-    await user.click(within(screen.getByRole("group", { name: "Footer note alignment" })).getByRole("button", { name: "Align right" }));
     expect(introAlign.getByRole("button", { name: "Align centre" })).toHaveAttribute("aria-pressed", "true");
+    await openPart(user, "Footer note");
+    await user.click(within(screen.getByRole("group", { name: "Footer note alignment" })).getByRole("button", { name: "Align right" }));
 
     await waitFor(() =>
       expect(previewBodies.at(-1)?.settings.content).toMatchObject({ introAlign: "center", footerAlign: "right" }),
@@ -613,6 +651,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Buttons");
 
     // Only offered once there is a button to place.
     expect(screen.queryByLabelText("Where your buttons go")).not.toBeInTheDocument();
@@ -636,8 +675,9 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup({ applyAccept: false });
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Logo");
 
-    selectOption(screen.getByLabelText("Logo"), "Upload an image");
+    selectOption(screen.getByRole("combobox", { name: "Logo" }), "Upload an image");
     expect(screen.getByRole("alert")).toHaveTextContent("Upload a logo image, or choose No logo.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
@@ -675,8 +715,9 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     renderEditor();
     await screen.findByTitle("Design preview");
+    await openPart(user, "Logo");
 
-    selectOption(screen.getByLabelText("Logo"), "Image URL");
+    selectOption(screen.getByRole("combobox", { name: "Logo" }), "Image URL");
     await user.type(screen.getByLabelText("Image URL"), "example.com/logo.png");
     expect(screen.getByRole("alert")).toHaveTextContent("Image URLs need to start with http:// or https://.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -702,8 +743,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     const { container } = renderEditor();
     await screen.findByTitle("Design preview");
 
-    await user.click(screen.getByRole("tab", { name: "Content" }));
-    await user.click(screen.getByText("Wording"));
+    await openPart(user, "Sections");
     const name = screen.getByRole("textbox", { name: "Name for Movies" });
     expect(name).toHaveAttribute("placeholder", "Movies");
     await user.type(name, "Films");
@@ -718,11 +758,15 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     // TV is counted in episodes, so it has no "for one".
     expect(screen.queryByRole("textbox", { name: "Name for one of TV" })).not.toBeInTheDocument();
 
+    await openPart(user, "Title, dates and counts");
     selectOption(screen.getByLabelText("Dates"), "29 September 2026");
     await waitFor(() => expect(previewBodies.at(-1)?.settings.wording.dateOrder).toBe("dayFirst"));
-    expect(screen.getByText("Dates: 29 Sep 2026 style, 1 renamed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "All parts" }));
+    expect(row("Sections")).toHaveTextContent("Grouped by type, 1 renamed");
 
-    await user.clear(name);
+    await openPart(user, "Sections");
+    await user.clear(screen.getByRole("textbox", { name: "Name for Movies" }));
+    await openPart(user, "Title, dates and counts");
     selectOption(screen.getByLabelText("Dates"), "September 29, 2026");
     await user.click(screen.getByRole("button", { name: "Use UK English" }));
     await waitFor(() =>
@@ -733,6 +777,36 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
     );
     expect(screen.getByRole("button", { name: "Use UK English" })).toBeDisabled();
     expect(await axe(container, { iframes: false })).toHaveNoViolations();
+  });
+
+  it("lists the email's parts in order, each saying what's set, and goes back to the row it opened", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByTitle("Design preview");
+    const titles = within(screen.getByRole("region", { name: "From top to bottom" }))
+      .getAllByRole("button")
+      .map((button) => button.id.slice("design-part-".length));
+    expect(titles).toEqual(["top-edge", "logo", "title", "intro", "notice", "sections", "most-watched", "buttons", "footer"]);
+    expect(row("Items")).toHaveTextContent("Cards");
+    expect(row("Most watched")).toHaveTextContent("Off");
+
+    await openPart(user, "Most watched");
+    await user.click(screen.getByRole("switch", { name: "Most watched section" }));
+    await user.click(screen.getByRole("button", { name: "All parts" }));
+    expect(row("Most watched")).toHaveFocus();
+    expect(row("Most watched")).toHaveTextContent(/Top \d+/);
+  });
+
+  // Save is held back until it's finished, so a closed part has to say so.
+  it("marks a part that's holding back Save", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByTitle("Design preview");
+    await openPart(user, "Buttons");
+    await user.click(screen.getByRole("button", { name: "Add button" }));
+    await user.click(screen.getByRole("button", { name: "All parts" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(row("Buttons")).toHaveAccessibleName(/A button needs finishing before you can save/);
   });
 
   it("has no accessibility violations", async () => {
@@ -759,7 +833,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
       expect(await screen.findByText("Line 1 (warning): Attribute bogus is illegal")).toBeInTheDocument();
       expect(editor).toHaveAttribute("data-issue-lines", "1");
       // Options that only apply to options designs aren't offered.
-      expect(screen.queryByRole("tablist", { name: "Design options" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Design options" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Edit as code" })).not.toBeInTheDocument();
 
       await user.type(editor, " ");
@@ -796,7 +870,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
       const dialog = await screen.findByRole("alertdialog", { name: "Go back to options?" });
       expect(dialog).toHaveTextContent("Changes you made to the code will be lost.");
       await user.click(within(dialog).getByRole("button", { name: "Back to options" }));
-      expect(await screen.findByRole("tablist", { name: "Design options" })).toBeInTheDocument();
+      expect(await screen.findByRole("group", { name: "Design options" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Email markup (MJML)")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Edit as code" })).toBeInTheDocument();
     });
@@ -811,7 +885,7 @@ describe("DesignEditorPage", { timeout: 30_000 }, () => {
       const dialog = await screen.findByRole("alertdialog", { name: "Edit this design as code?" });
       await user.click(within(dialog).getByRole("button", { name: "Edit as code" }));
       expect(await screen.findByLabelText("Email markup (MJML)")).toHaveValue(CODE);
-      expect(screen.queryByRole("tablist", { name: "Design options" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Design options" })).not.toBeInTheDocument();
       expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
     });
   });

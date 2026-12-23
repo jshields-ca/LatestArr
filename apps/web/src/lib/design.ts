@@ -345,18 +345,24 @@ export function logoProblem(logo: DesignLogo): string | null {
 // The sections of a grouped newsletter, as the server renders them
 // (apps/server/src/render/design.ts SECTIONS): TV episodes and seasons
 // share one "TV" section.
-export const DESIGN_SECTIONS: { label: string; kinds: DesignKind[] }[] = [
-  { label: "Movies", kinds: ["movie"] },
-  { label: "TV", kinds: ["tv_episode", "tv_season"] },
-  { label: "Books", kinds: ["book"] },
-  { label: "Audiobooks", kinds: ["audiobook"] },
-  { label: "Games", kinds: ["game"] },
-  { label: "Music", kinds: ["album"] },
-  { label: "Podcasts", kinds: ["podcast_episode"] },
+export interface DesignSection {
+  label: string;
+  /** Its name in the design's wording. */
+  nameKey: DesignSectionNameKey;
+  kinds: DesignKind[];
+}
+export const DESIGN_SECTIONS: DesignSection[] = [
+  { label: "Movies", nameKey: "movie", kinds: ["movie"] },
+  { label: "TV", nameKey: "tv", kinds: ["tv_episode", "tv_season"] },
+  { label: "Books", nameKey: "book", kinds: ["book"] },
+  { label: "Audiobooks", nameKey: "audiobook", kinds: ["audiobook"] },
+  { label: "Games", nameKey: "game", kinds: ["game"] },
+  { label: "Music", nameKey: "music", kinds: ["album"] },
+  { label: "Podcasts", nameKey: "podcast", kinds: ["podcast_episode"] },
 ];
 
 // Sections in the design's order: each sits where its first kind is.
-export function orderedSections(order: DesignKind[]): { label: string; kinds: DesignKind[] }[] {
+export function orderedSections(order: DesignKind[]): DesignSection[] {
   const rank = (kinds: DesignKind[]) =>
     Math.min(...kinds.map((kind) => (order.includes(kind) ? order.indexOf(kind) : order.length)));
   return [...DESIGN_SECTIONS].sort((a, b) => rank(a.kinds) - rank(b.kinds));

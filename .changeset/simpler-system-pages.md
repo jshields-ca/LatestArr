@@ -13,6 +13,7 @@
 
 - `/notifications` redirects to `/settings#alerts`. The API is unchanged: Settings still saves through `PATCH /api/settings/app`, `PUT /api/notifications` and `PUT /api/settings/system-mail`, and sends only the parts that changed. If one is refused, the others stay saved and the page says which wasn't.
 - Your account saves everything in one `PATCH /api/auth/me`. The password fields only appear after **Change password**, so a browser's saved password can't leave unsaved changes behind.
+- Dropdowns now pass on `aria-describedby`, so a screen reader reads the hint beside **Clock** and the others that have one.
 - After linking SSO, the callback returns to `/account` rather than `/`.
 
 </details>
