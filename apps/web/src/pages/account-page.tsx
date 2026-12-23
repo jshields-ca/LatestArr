@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { KeyRound } from "lucide-react";
 
@@ -66,6 +66,29 @@ function sampleDate(timeZone: string, timeFormat: UserPreferences["timeFormat"])
     return "";
   }
 }
+
+// Its own memo: there are over 400 zones, and rendering them all again on
+// every key typed elsewhere in the form made typing drag.
+const TimeZoneSelect = memo(function TimeZoneSelect({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (timeZone: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Select id="profile-time-zone" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">This browser's ({browserTimeZone})</option>
+      {TIMEZONES.map((zone) => (
+        <option key={zone} value={zone}>
+          {zone}
+        </option>
+      ))}
+    </Select>
+  );
+});
 
 /** Links or unlinks SSO straight away: linking goes to the identity
  *  provider and back (#317), so it's never part of the form's Save. */
@@ -343,14 +366,7 @@ function AccountForm({ user, onDiscard }: { user: AuthUser; onDiscard: () => voi
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="profile-time-zone">Time zone</Label>
-                <Select id="profile-time-zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} disabled={saving}>
-                  <option value="">This browser's ({browserTimeZone})</option>
-                  {TIMEZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </Select>
+                <TimeZoneSelect value={timeZone} onChange={setTimeZone} disabled={saving} />
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="profile-time-format">Clock</Label>

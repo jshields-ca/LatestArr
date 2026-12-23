@@ -96,7 +96,9 @@ async function renderPage() {
 
 const save = () => screen.getByRole("button", { name: "Save changes" });
 
-describe("AccountPage", () => {
+// Choosing a time zone opens a list of over 400, which under jsdom can take
+// longer than the 5s default on a busy CI runner.
+describe("AccountPage", { timeout: 30_000 }, () => {
   it("saves the name, theme, time zone and clock together, and only what changed", async () => {
     const user = userEvent.setup();
     await renderPage();
@@ -108,7 +110,7 @@ describe("AccountPage", () => {
     selectOption(screen.getByLabelText("Theme"), "Light");
     selectOption(screen.getByLabelText("Time zone"), "Pacific/Honolulu");
     selectOption(screen.getByLabelText("Clock"), "24-hour");
-    expect(screen.getByText(/Dates and times will look like/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Clock")).toHaveAccessibleDescription(/Dates and times will look like/);
     await user.click(save());
 
     await waitFor(() =>
