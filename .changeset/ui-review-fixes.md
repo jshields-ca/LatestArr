@@ -9,7 +9,7 @@
 
 **Updated:** a source counts as tested once a preview or send has read it, so it no longer shows as "Not yet tested" on Sources and the dashboard after it has worked.
 
-**Updated:** small headings are in sentence case rather than all caps, and the newsletter form no longer says "Schedule" twice. An email server that isn't picked reads "None chosen". The Users page now explains how to change your own name or password with the account menu.
+**Updated:** small headings are in sentence case rather than all caps, and the newsletter form no longer says "Schedule" twice. An email server that isn't picked reads "None chosen".
 
 **Fixed:** loading pages no longer counts toward the rate limit, so reloading a few pages quickly can't show a "Rate limit exceeded" error page. The limit still covers the API.
 

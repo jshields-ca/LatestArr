@@ -169,13 +169,13 @@ export function registerOidcRoutes(app: FastifyInstance, db: Db): void {
       });
     } catch (err) {
       request.log.warn({ err }, "OIDC token exchange failed");
-      return linking ? toWebApp(reply, "/", "link-failed") : toWebApp(reply, "/login", "failed");
+      return linking ? toWebApp(reply, "/account", "link-failed") : toWebApp(reply, "/login", "failed");
     }
 
     const claims = tokens.claims();
     if (!claims?.sub) {
       request.log.warn("OIDC provider did not return a subject claim");
-      return linking ? toWebApp(reply, "/", "link-failed") : toWebApp(reply, "/login", "failed");
+      return linking ? toWebApp(reply, "/account", "link-failed") : toWebApp(reply, "/login", "failed");
     }
 
     if (linking) {
@@ -190,12 +190,12 @@ export function registerOidcRoutes(app: FastifyInstance, db: Db): void {
       } catch (err) {
         if (err instanceof OidcIdentityTakenError) {
           request.log.warn({ userId: user.id }, `${user.email} tried to link an SSO account that's linked to someone else`);
-          return toWebApp(reply, "/", "link-taken");
+          return toWebApp(reply, "/account", "link-taken");
         }
         throw err;
       }
       request.log.info({ userId: user.id }, `${user.email} linked their SSO account`);
-      return toWebApp(reply, "/", "linked");
+      return toWebApp(reply, "/account", "linked");
     }
 
     try {

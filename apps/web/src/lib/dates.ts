@@ -1,5 +1,5 @@
 // One way to write dates across the app (#332), in the viewer's own locale,
-// and in the time zone and clock they chose in Edit profile (#496).
+// and in the time zone and clock they chose on Your account (#496).
 
 type DateInput = string | number | Date;
 

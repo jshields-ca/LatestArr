@@ -66,8 +66,8 @@ function CheckResult({ status }: { status: UpdateStatus }) {
           {state === "off" ? (
             <>
               It's turned off in{" "}
-              <Link to="/settings" className="underline underline-offset-4">
-                App settings
+              <Link to="/settings#new-releases" className="underline underline-offset-4">
+                Settings
               </Link>{" "}
               or with <code className="font-mono text-xs">LATESTARR_UPDATE_CHECK=false</code>, so
               LatestArr doesn't ask GitHub about new releases.

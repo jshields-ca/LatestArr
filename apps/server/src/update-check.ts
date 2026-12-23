@@ -131,7 +131,7 @@ export class UpdateChecker {
     this.timer = null;
   }
 
-  /** Turns the check on (checking now) or off, from App settings (#496). Off forgets the last answer. */
+  /** Turns the check on (checking now) or off, from Settings (#496). Off forgets the last answer. */
   setEnabled(enabled: boolean): void {
     if (enabled === this.enabled) return;
     this.enabled = enabled;

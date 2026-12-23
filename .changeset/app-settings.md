@@ -3,14 +3,15 @@
 "@latestarr/web": minor
 ---
 
-**New:** an **App settings** page for admins (#496), under **System** in the sidebar, with the settings that apply to the whole install:
+**New:** a **Settings** page for admins (#496), under **System** in the sidebar, with the settings that apply to the whole install:
 
+- **Alerts** for failed sends and backups, which had their own Notifications page until now. Old links to it still work.
 - **Check for new releases**, which you can now turn off here as well as with `LATESTARR_UPDATE_CHECK`. When that variable is set, it wins, and the switch is locked and says so.
 - **Stay signed in for**: how long a sign-in lasts, 30 days by default.
 - **Keep send history**: forever by default, or from 30 days to 5 years. Each newsletter's latest send is always kept.
 - **System email**, the email server for password reset links. It moved here from the Email servers page.
 
-Each change is recorded on the Logs page with who made it. Your own name, password and SSO link stay under **Edit profile**.
+Each change is recorded on the Logs page with who made it. Your own name, password and SSO link are on **Your account**.
 
 <details><summary>Technical details</summary>
 

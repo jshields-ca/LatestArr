@@ -27,6 +27,7 @@ export function SaveBar({
   saving,
   label = "Save changes",
   disabled = false,
+  errors = [],
   onDiscard,
   className,
 }: {
@@ -35,6 +36,9 @@ export function SaveBar({
   label?: string;
   /** Held back for another reason, such as a field that isn't valid yet. */
   disabled?: boolean;
+  /** What couldn't be saved and why. Shown in the bar, for a form long
+   *  enough that a message at its end could be out of sight. */
+  errors?: string[];
   /** Puts the form back as it was last saved. */
   onDiscard: () => void;
   className?: string;
@@ -81,6 +85,13 @@ export function SaveBar({
     >
       {shown ? (
         <>
+          {errors.length > 0 ? (
+            <div role="alert" className="flex basis-full flex-col gap-1 text-sm text-destructive">
+              {errors.map((error) => (
+                <p key={error}>{error}</p>
+              ))}
+            </div>
+          ) : null}
           <span role="status" className="basis-full text-sm font-medium sm:mr-auto sm:basis-auto">
             Unsaved changes
           </span>

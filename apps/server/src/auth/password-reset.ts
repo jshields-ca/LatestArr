@@ -59,7 +59,7 @@ export function clearResetTokens(db: Db, userId: string): void {
 }
 
 // The email server LatestArr uses for its own email (reset links), chosen on
-// the App settings page (#496). Kept in the settings table.
+// the Settings page (#496). Kept in the settings table.
 const SYSTEM_MAIL_KEY = "systemMail";
 
 export interface SystemMailSettings {

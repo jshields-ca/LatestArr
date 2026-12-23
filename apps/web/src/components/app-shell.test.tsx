@@ -123,7 +123,7 @@ describe("AppShell", () => {
         .map((link) => link.textContent);
     expect(linksIn("Send")).toEqual(["Newsletters", "Designs", "Recipients"]);
     expect(linksIn("Connect")).toEqual(["Sources", "Email servers"]);
-    expect(linksIn("System")).toEqual(["App settings", "Notifications", "Users", "Backups", "Logs"]);
+    expect(linksIn("System")).toEqual(["Settings", "Users", "Backups", "Logs"]);
     expect(within(nav).getAllByRole("link")[0]).toHaveTextContent("Dashboard");
   });
 
@@ -183,73 +183,24 @@ describe("AppShell", () => {
     expect(email).toHaveAttribute("title", "admin@example.com");
   });
 
-  it("edits the display name through the Edit profile dialog", async () => {
+  it("opens Your account from the account menu", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(await screen.findByRole("button", { name: "Admin, account menu" }));
+    const link = screen.getByRole("link", { name: "Your account" });
+    expect(link).toHaveAttribute("href", "/account");
+    await user.click(link);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Your account" })).not.toBeInTheDocument());
+  });
+
+  it("opens Your account from the phone menu, which closes", async () => {
     const user = userEvent.setup();
     renderShell();
     await screen.findByText("Admin");
-
-    await user.click(screen.getByRole("button", { name: "Admin, account menu" }));
-    await user.click(screen.getByRole("button", { name: "Edit profile" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText("Display name")).toHaveValue("Admin");
-
-    fetchMock.mockImplementationOnce((url: string, init?: RequestInit) => {
-      if (url === "/api/auth/me" && init?.method === "PATCH") {
-        return Promise.resolve(
-          jsonResponse(200, { user: { ...exampleUser, displayName: "New Name" } }),
-        );
-      }
-      return Promise.reject(new Error(`Unexpected fetch to ${url}`));
-    });
-    fetchMock.mockImplementationOnce((url: string) => {
-      if (url === "/api/auth/me") {
-        return Promise.resolve(jsonResponse(200, { user: { ...exampleUser, displayName: "New Name" } }));
-      }
-      return Promise.reject(new Error(`Unexpected fetch to ${url}`));
-    });
-
-    await user.clear(within(dialog).getByLabelText("Display name"));
-    await user.type(within(dialog).getByLabelText("Display name"), "New Name");
-    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-
+    await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    const menu = await screen.findByRole("dialog");
+    await user.click(within(menu).getByRole("link", { name: "Your account" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("button", { name: "New Name, account menu" })).toBeInTheDocument();
-  });
-
-  it("rejects a password change in the dialog when only one of the two password fields is filled", async () => {
-    const user = userEvent.setup();
-    renderShell();
-    await screen.findByText("Admin");
-
-    await user.click(screen.getByRole("button", { name: "Admin, account menu" }));
-    await user.click(screen.getByRole("button", { name: "Edit profile" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("New password"), "a-new-password");
-    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
-
-    expect(
-      await within(dialog).findByText("Enter both your current password and a new password to change it."),
-    ).toBeInTheDocument();
-  });
-
-  // #317: link SSO to the signed-in account from the profile.
-  it("links SSO from the profile when SSO is set up", async () => {
-    const user = userEvent.setup();
-    renderShell();
-    await screen.findByText("Admin");
-    const routes = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (url === "/api/auth/providers") return Promise.resolve(jsonResponse(200, { local: true, oidc: true, needsSetup: false }));
-      // Not a URL jsdom can go to: the assign that follows only logs.
-      if (url === "/api/auth/oidc/link" && init?.method === "POST") return Promise.resolve(jsonResponse(409, { error: "Open LatestArr at https://app.example.com to link SSO." }));
-      return routes(url, init);
-    });
-
-    await user.click(screen.getByRole("button", { name: "Admin, account menu" }));
-    await user.click(screen.getByRole("button", { name: "Edit profile" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(await within(dialog).findByRole("button", { name: "Link SSO" }));
-    expect(await within(dialog).findByText("Open LatestArr at https://app.example.com to link SSO.")).toBeInTheDocument();
   });
 
   it("says when linking SSO came back with a problem", async () => {

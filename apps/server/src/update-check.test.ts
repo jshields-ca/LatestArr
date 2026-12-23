@@ -241,7 +241,7 @@ describe("GET /api/update", () => {
   });
 });
 
-describe("turning the check on and off from App settings (#496)", () => {
+describe("turning the check on and off from Settings (#496)", () => {
   it("checks at once when turned on, and forgets the answer when turned off", async () => {
     const fetch = fakeFetch(() => json(release()));
     const checker = new UpdateChecker({ current: "0.13.1", enabled: false, logger, fetch });

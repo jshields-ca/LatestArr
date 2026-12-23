@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { selectOption } from "@/test/select";
@@ -59,7 +60,7 @@ afterEach(() => {
 
 describe("UsersPage", () => {
   it("lists users, marking you and anyone on a temporary password, with no actions on yourself", async () => {
-    render(<UsersPage />);
+    render(<UsersPage />, { wrapper: MemoryRouter });
     expect(await screen.findByText("Sam")).toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
     expect(screen.getByText("Temporary password")).toBeInTheDocument();
@@ -70,7 +71,7 @@ describe("UsersPage", () => {
 
   it("adds a user with a temporary password, requiring one when SSO is off", async () => {
     const user = userEvent.setup();
-    render(<UsersPage />);
+    render(<UsersPage />, { wrapper: MemoryRouter });
     await screen.findByText("Sam");
 
     await user.click(screen.getByRole("button", { name: "Add user" }));
@@ -98,7 +99,7 @@ describe("UsersPage", () => {
 
   it("deactivates and resets a user's password", async () => {
     const user = userEvent.setup();
-    render(<UsersPage />);
+    render(<UsersPage />, { wrapper: MemoryRouter });
     await screen.findByText("Sam");
 
     await chooseFromMore(user, "Sam", "Deactivate");
@@ -113,7 +114,7 @@ describe("UsersPage", () => {
   });
 
   it("changes someone else's role, but not your own", async () => {
-    render(<UsersPage />);
+    render(<UsersPage />, { wrapper: MemoryRouter });
     await screen.findByText("Sam");
     // Your own role shows as a badge, not a picker.
     expect(screen.queryByRole("combobox", { name: "Role for Admin" })).not.toBeInTheDocument();
@@ -123,7 +124,7 @@ describe("UsersPage", () => {
   });
 
   it("has no accessibility violations", async () => {
-    const { container } = render(<UsersPage />);
+    const { container } = render(<UsersPage />, { wrapper: MemoryRouter });
     await screen.findByText("Sam");
     expect(await axe(container)).toHaveNoViolations();
   });

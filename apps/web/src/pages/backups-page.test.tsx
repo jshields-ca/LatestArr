@@ -57,6 +57,11 @@ function answer(routes: Record<string, (body?: unknown) => ReturnType<typeof jso
   });
 }
 
+/** Opens the restore steps of the newest backup in the list. */
+async function openRestoreSteps(user: ReturnType<typeof userEvent.setup>) {
+  await user.click((await screen.findAllByRole("button", { name: /^Restore steps for the backup from/ }))[0]!);
+}
+
 describe("BackupsPage", () => {
   it("lists backups with download links, and warns when they share the database's disk", async () => {
     answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
@@ -110,12 +115,36 @@ describe("BackupsPage", () => {
     expect(screen.getByText(/None yet. Back up now/)).toBeInTheDocument();
   });
 
-  it("copies the restore commands for the newest backup", async () => {
+  it("opens restore steps for the backup chosen, one at a time", async () => {
+    answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
+    const user = userEvent.setup();
+    const { container } = render(<BackupsPage />);
+    const [newest, older] = await screen.findAllByRole("button", { name: /^Restore steps for the backup from/ });
+    expect(screen.queryByLabelText("Container name")).not.toBeInTheDocument();
+    // The encryption key warning doesn't wait for the steps.
+    expect(screen.getByText("Keep ENCRYPTION_KEY safe, separately.")).toBeInTheDocument();
+
+    await user.click(older!);
+    expect(older).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(`docker exec -it latestarr node dist/cli.js restore ${upgrade.filename}`)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+
+    await user.click(newest!);
+    expect(older).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(`docker exec -it latestarr node dist/cli.js restore ${backup.filename}`)).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Container name")).toHaveLength(1);
+
+    await user.click(newest!);
+    expect(screen.queryByLabelText("Container name")).not.toBeInTheDocument();
+  });
+
+  it("copies the restore commands", async () => {
     answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
     const user = userEvent.setup();
     vi.stubGlobal("isSecureContext", true);
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     render(<BackupsPage />);
+    await openRestoreSteps(user);
     const command = `docker exec -it latestarr node dist/cli.js restore ${backup.filename}`;
     await user.click(await screen.findByRole("button", { name: `Copy: ${command}` }));
     expect(writeText).toHaveBeenCalledWith(command);
@@ -134,6 +163,7 @@ describe("BackupsPage", () => {
     Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
     try {
       render(<BackupsPage />);
+      await openRestoreSteps(user);
       await user.click(await screen.findByRole("button", { name: "Copy: docker restart latestarr" }));
       expect(execCommand).toHaveBeenCalledWith("copy");
       expect(copied).toBe("docker restart latestarr");
@@ -149,6 +179,7 @@ describe("BackupsPage", () => {
     answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
     const user = userEvent.setup();
     const { unmount } = render(<BackupsPage />);
+    await openRestoreSteps(user);
     const field = await screen.findByLabelText("Container name");
     await user.clear(field);
     await user.type(field, "latestarr-dev-testing");
@@ -158,6 +189,7 @@ describe("BackupsPage", () => {
     unmount();
 
     render(<BackupsPage />);
+    await openRestoreSteps(user);
     expect(await screen.findByLabelText("Container name")).toHaveValue("latestarr-dev-testing");
     expect(screen.getByText("docker restart latestarr-dev-testing")).toBeInTheDocument();
   });
@@ -166,6 +198,7 @@ describe("BackupsPage", () => {
     answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
     const user = userEvent.setup();
     render(<BackupsPage />);
+    await openRestoreSteps(user);
     const field = await screen.findByLabelText("Container name");
     await user.clear(field);
     await user.type(field, "x; rm -rf ~");
@@ -184,7 +217,7 @@ describe("BackupsPage", () => {
     });
     const user = userEvent.setup();
     render(<BackupsPage />);
-    await screen.findByText("Last backup");
+    await user.click(await screen.findByRole("button", { name: "Change the schedule" }));
     selectOption(screen.getByLabelText("Which backups to keep"), "Daily, weekly, and monthly ones");
     const weeks = screen.getByLabelText("Weeks");
     await user.clear(weeks);
@@ -196,8 +229,27 @@ describe("BackupsPage", () => {
       timezone: "UTC",
       retention: { mode: "calendar", daily: 7, weekly: 8, monthly: 6 },
     }));
+    // Saved: back to the sentence, with focus on its button.
+    expect(await screen.findByText(/keeps 7 daily, 8 weekly, and 6 monthly/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which backups to keep")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change the schedule" })).toHaveFocus();
     // Typing into number fields is slow under jsdom on a busy runner.
   }, 20_000);
+
+  it("asks before closing the schedule with unsaved changes", async () => {
+    answer({ "GET /api/backups": () => jsonResponse(200, overview()) });
+    const user = userEvent.setup();
+    render(<BackupsPage />);
+    render(<ConfirmHost />);
+    await user.click(await screen.findByRole("button", { name: "Change the schedule" }));
+    await user.click(screen.getByRole("switch", { name: "Back up on a schedule" }));
+    await user.click(screen.getByRole("button", { name: "Close the schedule settings" }));
+    await user.click(await screen.findByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("switch", { name: "Back up on a schedule" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Close the schedule settings" }));
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("switch", { name: "Back up on a schedule" })).not.toBeInTheDocument());
+  });
 
   it("deletes a backup after confirming", async () => {
     answer({

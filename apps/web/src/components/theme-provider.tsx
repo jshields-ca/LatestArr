@@ -36,8 +36,8 @@ function systemIsDark(): boolean {
 /**
  * Dark-mode-first: the app defaults to dark regardless of OS preference
  * (matching Sonarr/Radarr/Tautulli/Overseerr conventions), and switches
- * only when the person picks light, or picks "Match my device" in Edit
- * profile. index.html sets class="dark" on <html> before React loads to
+ * only when the person picks light, or picks "Match my device" on Your
+ * account. index.html sets class="dark" on <html> before React loads to
  * avoid a flash of the wrong theme; this provider keeps that in sync with
  * the stored choice. The choice is also saved to the account once signed
  * in (ThemeSync), so it follows the person to other browsers.

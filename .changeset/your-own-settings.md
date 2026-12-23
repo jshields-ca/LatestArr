@@ -4,8 +4,9 @@
 "@latestarr/web": minor
 ---
 
-**New:** your own settings in **Edit profile** (#496), saved to your account so they follow you to any browser:
+**New:** a **Your account** page for your own settings (#496), in place of the Edit profile dialog. They're saved to your account so they follow you to any browser:
 
+- **Name, password and SSO link**, as before.
 - **Theme:** dark, light, or match your device. The theme button in the header saves to your account too.
 - **Time zone and clock:** show dates in a time zone of your choice, on a 12-hour or 24-hour clock. Newsletters keep their own time zone for sending.
 - **Sign-ins:** see each browser or device you're signed in on, when it was last used, and sign one out, or **Sign out everywhere else**.

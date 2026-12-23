@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   CalendarClock,
@@ -6,6 +6,7 @@ import {
   DatabaseBackup,
   Download,
   FolderOpen,
+  History,
   KeyRound,
   Loader2,
   TriangleAlert,
@@ -49,7 +50,7 @@ import {
   type SimpleSchedule,
   simpleScheduleToCron,
 } from "@/lib/schedule";
-import { saveShortcutRef, useSavedSnapshot, useUnsavedChanges } from "@/lib/unsaved-changes";
+import { askToDiscard, saveShortcutRef, useSavedSnapshot, useUnsavedChanges } from "@/lib/unsaved-changes";
 
 const RESTORE_DOCS_URL = "https://www.latestarr.app/docs/backups#restoring-a-backup";
 const BACKUP_PATH_DOCS_URL = "https://www.latestarr.app/docs/backups#where-theyre-saved";
@@ -108,7 +109,7 @@ function StatusCard({ overview }: { overview: BackupOverview }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-4 pt-6">
-        <dl className="grid gap-4 sm:grid-cols-2">
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Fact
             icon={
               failed ? (
@@ -165,7 +166,17 @@ function StatusCard({ overview }: { overview: BackupOverview }) {
   );
 }
 
-function BackupRow({ backup, onDeleted }: { backup: BackupFile; onDeleted: (filename: string) => void }) {
+function BackupRow({
+  backup,
+  restoring,
+  onRestoreToggle,
+  onDeleted,
+}: {
+  backup: BackupFile;
+  restoring: boolean;
+  onRestoreToggle: () => void;
+  onDeleted: (filename: string) => void;
+}) {
   const when = formatWhen(backup.createdAt);
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
@@ -178,12 +189,23 @@ function BackupRow({ backup, onDeleted }: { backup: BackupFile; onDeleted: (file
           {backup.version === "earlier" ? "From before 0.12" : `LatestArr ${backup.version}`} · {formatSize(backup.sizeBytes)}
         </p>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
           <a href={backupDownloadUrl(backup.filename)} download aria-label={`Download the backup from ${when}`}>
             <Download />
             Download
           </a>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRestoreToggle}
+          aria-expanded={restoring}
+          aria-label={`Restore steps for the backup from ${when}`}
+        >
+          <History />
+          Restore steps
         </Button>
         <RowMoreMenu
           name={`the backup from ${when}`}
@@ -203,16 +225,25 @@ function BackupRow({ backup, onDeleted }: { backup: BackupFile; onDeleted: (file
           }}
         />
       </div>
+      {restoring ? <RestoreSteps backup={backup} /> : null}
     </li>
   );
 }
 
 function BackupsCard({ backups, onDeleted }: { backups: BackupFile[]; onDeleted: (filename: string) => void }) {
+  // The backup whose restore steps are open, one at a time.
+  const [restoring, setRestoring] = useState<string | null>(null);
   return (
     <Card>
       <CardHeader>
         <CardTitle id="backups-list-heading">Saved backups</CardTitle>
-        <CardDescription>Newest first. Each one is a single .zip file you can download.</CardDescription>
+        <CardDescription>
+          Newest first. To restore one from another server, see the{" "}
+          <a href={RESTORE_DOCS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            restore guide
+          </a>
+          .
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {backups.length === 0 ? (
@@ -223,7 +254,13 @@ function BackupsCard({ backups, onDeleted }: { backups: BackupFile[]; onDeleted:
         ) : (
           <ul aria-labelledby="backups-list-heading" className="flex flex-col divide-y divide-border">
             {backups.map((backup) => (
-              <BackupRow key={backup.filename} backup={backup} onDeleted={onDeleted} />
+              <BackupRow
+                key={backup.filename}
+                backup={backup}
+                restoring={restoring === backup.filename}
+                onRestoreToggle={() => setRestoring((open) => (open === backup.filename ? null : backup.filename))}
+                onDeleted={onDeleted}
+              />
             ))}
           </ul>
         )}
@@ -232,16 +269,68 @@ function BackupsCard({ backups, onDeleted }: { backups: BackupFile[]; onDeleted:
   );
 }
 
-function SettingsCard({
-  overview,
+// The schedule reads as a sentence, with the form behind Change: it's set
+// once and rarely touched, while the backups below are what people come for.
+function ScheduleCard({ overview, onSaved }: { overview: BackupOverview; onSaved: (next: BackupOverview) => void }) {
+  const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  // Bumped by Discard, so the form starts again from what's saved.
+  const [formVersion, setFormVersion] = useState(0);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  async function toggle() {
+    if (open && dirty && !(await askToDiscard())) return;
+    setOpen(!open);
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-x-4 gap-y-3 space-y-0">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <CardTitle>Schedule and retention</CardTitle>
+          <CardDescription>{settingsSummary(overview.settings)}</CardDescription>
+        </div>
+        <Button
+          ref={toggleRef}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void toggle()}
+          aria-label={open ? "Close the schedule settings" : "Change the schedule"}
+        >
+          {open ? "Close" : "Change"}
+        </Button>
+      </CardHeader>
+      {open ? (
+        <CardContent>
+          <ScheduleForm
+            key={formVersion}
+            saved={overview.settings}
+            onDirtyChange={setDirty}
+            onSaved={(next) => {
+              onSaved(next);
+              setOpen(false);
+              toggleRef.current?.focus();
+            }}
+            onDiscard={() => setFormVersion((version) => version + 1)}
+          />
+        </CardContent>
+      ) : null}
+    </Card>
+  );
+}
+
+function ScheduleForm({
+  saved,
+  onDirtyChange,
   onSaved,
   onDiscard,
 }: {
-  overview: BackupOverview;
+  saved: BackupSettings;
+  onDirtyChange: (dirty: boolean) => void;
   onSaved: (next: BackupOverview) => void;
   onDiscard: () => void;
 }) {
-  const saved = overview.settings;
   const [enabled, setEnabled] = useState(saved.enabled);
   const [scheduleMode, setScheduleMode] = useState<ScheduleMode>(() =>
     parseCronToSimpleSchedule(saved.scheduleCron) ? "simple" : "advanced",
@@ -271,21 +360,22 @@ function SettingsCard({
       retention,
     };
   }
-  const { dirty, markSaved } = useSavedSnapshot(currentSettings());
+  const { dirty } = useSavedSnapshot(currentSettings());
   useUnsavedChanges(dirty);
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setSaving(true);
     try {
-      const next = await saveBackupSettings(currentSettings());
-      onSaved(next);
-      markSaved();
+      onSaved(await saveBackupSettings(currentSettings()));
       toast({ variant: "success", title: "Backup settings saved" });
     } catch (err) {
       setError(errorMessage(err, "Couldn't save the backup settings."));
-    } finally {
       setSaving(false);
     }
   }
@@ -307,72 +397,59 @@ function SettingsCard({
   );
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Schedule and retention</CardTitle>
-        <CardDescription>{settingsSummary(saved)}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form ref={saveShortcutRef} className="flex max-w-xl flex-col gap-5" onSubmit={handleSubmit} noValidate>
-          <SettingRow
-            label="Back up on a schedule"
-            htmlFor="backups-enabled"
-            className="py-0"
-            control={<Switch id="backups-enabled" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />}
-          />
-          {enabled ? (
-            <ScheduleField
-              idPrefix="backups"
-              mode={scheduleMode}
-              onModeChange={setScheduleMode}
-              simple={simpleSchedule}
-              onSimpleChange={setSimpleSchedule}
-              scheduleCron={advancedCron}
-              onScheduleCronChange={setAdvancedCron}
-              timezone={timezone}
-              onTimezoneChange={setTimezone}
+    <form ref={saveShortcutRef} className="flex max-w-xl flex-col gap-5" onSubmit={handleSubmit} noValidate>
+      <SettingRow
+        label="Back up on a schedule"
+        htmlFor="backups-enabled"
+        className="py-0"
+        control={<Switch id="backups-enabled" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />}
+      />
+      {enabled ? (
+        <ScheduleField
+          idPrefix="backups"
+          mode={scheduleMode}
+          onModeChange={setScheduleMode}
+          simple={simpleSchedule}
+          onSimpleChange={setSimpleSchedule}
+          scheduleCron={advancedCron}
+          onScheduleCronChange={setAdvancedCron}
+          timezone={timezone}
+          onTimezoneChange={setTimezone}
+          disabled={saving}
+        />
+      ) : null}
+      <fieldset className="flex flex-col gap-3 border-t border-border pt-4">
+        <legend className="sr-only">Retention</legend>
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="backups-retention">Which backups to keep</Label>
+            <Select
+              id="backups-retention"
+              className="w-64"
+              value={mode}
               disabled={saving}
-            />
-          ) : null}
-          <fieldset className="flex flex-col gap-3 border-t border-border pt-4">
-            <legend className="sr-only">Retention</legend>
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="backups-retention">Which backups to keep</Label>
-                <Select
-                  id="backups-retention"
-                  className="w-64"
-                  value={mode}
-                  disabled={saving}
-                  onChange={(e) => setMode(e.target.value === "calendar" ? "calendar" : "count")}
-                >
-                  <option value="count">The most recent ones</option>
-                  <option value="calendar">Daily, weekly, and monthly ones</option>
-                </Select>
-              </div>
-              {mode === "count" ? numberField("backups-keep", "How many", keep, setKeep, 365) : null}
-            </div>
-            {mode === "calendar" ? (
-              <div className="flex flex-wrap gap-4">
-                {numberField("backups-daily", "Days", daily, setDaily, 90)}
-                {numberField("backups-weekly", "Weeks", weekly, setWeekly, 52)}
-                {numberField("backups-monthly", "Months", monthly, setMonthly, 120)}
-              </div>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              Old backups are only removed after a new one succeeds, and the newest is always kept. The last three made
-              before an upgrade are kept regardless.
-            </p>
-          </fieldset>
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <SaveBar dirty={dirty} saving={saving} onDiscard={onDiscard} />
-        </form>
-      </CardContent>
-    </Card>
+              onChange={(e) => setMode(e.target.value === "calendar" ? "calendar" : "count")}
+            >
+              <option value="count">The most recent ones</option>
+              <option value="calendar">Daily, weekly, and monthly ones</option>
+            </Select>
+          </div>
+          {mode === "count" ? numberField("backups-keep", "How many", keep, setKeep, 365) : null}
+        </div>
+        {mode === "calendar" ? (
+          <div className="flex flex-wrap gap-4">
+            {numberField("backups-daily", "Days", daily, setDaily, 90)}
+            {numberField("backups-weekly", "Weeks", weekly, setWeekly, 52)}
+            {numberField("backups-monthly", "Months", monthly, setMonthly, 120)}
+          </div>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          Old backups are only removed after a new one succeeds, and the newest is always kept. The last three made
+          before an upgrade are kept regardless.
+        </p>
+      </fieldset>
+      <SaveBar dirty={dirty} saving={saving} errors={error ? [error] : []} onDiscard={onDiscard} />
+    </form>
   );
 }
 
@@ -392,7 +469,8 @@ function savedContainer(): string {
   }
 }
 
-function RestoreCard({ newest }: { newest: BackupFile | undefined }) {
+/** How to restore one backup, opened from its row with its file name filled in. */
+function RestoreSteps({ backup }: { backup: BackupFile }) {
   const [typed, setTyped] = useState(savedContainer);
   const trimmed = typed.trim();
   const nameOk = trimmed === "" || CONTAINER_NAME.test(trimmed);
@@ -409,82 +487,83 @@ function RestoreCard({ newest }: { newest: BackupFile | undefined }) {
     }
   }
 
-  const file = newest?.filename ?? "<file>";
+  const file = backup.filename;
   const steps = [
     { title: "Check it (optional)", command: `docker exec -it ${container} node dist/cli.js check-backup ${file}` },
     { title: "Stage the restore", command: `docker exec -it ${container} node dist/cli.js restore ${file}` },
     { title: "Restart to swap it in", command: `docker restart ${container}` },
   ];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Restoring a backup</CardTitle>
-        <CardDescription>
-          Run these on the server.{newest ? " They use your newest backup; swap in another file's name from the list." : ""}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="restore-container">Container name</Label>
-          <Input
-            id="restore-container"
-            value={typed}
-            onChange={(e) => changeContainer(e.target.value)}
-            placeholder={DEFAULT_CONTAINER}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={!nameOk}
-            aria-describedby="restore-container-hint"
-            className="max-w-xs font-mono"
-          />
-          <p
-            id="restore-container-hint"
-            role={nameOk ? undefined : "alert"}
-            className={cn("text-xs", nameOk ? "text-muted-foreground" : "text-destructive")}
-          >
-            {nameOk
-              ? "As docker ps shows it. This browser remembers it."
-              : `A container name uses letters, digits, ".", "_" and "-", so these use ${DEFAULT_CONTAINER} until it's fixed.`}
-          </p>
-        </div>
-        <ol className="flex flex-col gap-3">
-          {steps.map((step, index) => (
-            <li key={step.title} className="flex gap-3">
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
-                {index + 1}
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <p className="text-sm font-medium">{step.title}</p>
-                <CommandBox command={step.command} />
-              </div>
-            </li>
-          ))}
-        </ol>
-        <p className="text-sm text-muted-foreground">
-          Your current database is kept beside it, renamed <code className="font-mono text-xs">latestarr.db.before-restore-&lt;time&gt;</code>,
-          in case you change your mind.{" "}
-          <a href={RESTORE_DOCS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-            Full restore guide
-          </a>
-          .
+    <div className="mt-1 flex w-full flex-col gap-4 rounded-md border border-border bg-muted/40 p-4">
+      <p className="text-sm font-medium">
+        Restore the backup from {formatWhen(backup.createdAt)}{" "}
+        <span className="font-normal text-muted-foreground">by running these on the server.</span>
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="restore-container">Container name</Label>
+        <Input
+          id="restore-container"
+          value={typed}
+          onChange={(e) => changeContainer(e.target.value)}
+          placeholder={DEFAULT_CONTAINER}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={!nameOk}
+          aria-describedby="restore-container-hint"
+          className="max-w-xs font-mono"
+        />
+        <p
+          id="restore-container-hint"
+          role={nameOk ? undefined : "alert"}
+          className={cn("text-xs", nameOk ? "text-muted-foreground" : "text-destructive")}
+        >
+          {nameOk
+            ? "As docker ps shows it. This browser remembers it."
+            : `A container name uses letters, digits, ".", "_" and "-", so these use ${DEFAULT_CONTAINER} until it's fixed.`}
         </p>
-        <div className="flex gap-3 rounded-md bg-muted/50 px-3 py-2.5 text-sm">
-          <KeyRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <p className="text-muted-foreground">
-            <span className="font-medium text-foreground">Keep ENCRYPTION_KEY safe, separately.</span> Backups don&apos;t
-            include it, so without it a restored backup&apos;s source and email server passwords can&apos;t be read. Backups hold
-            every recipient&apos;s email address and your send history, so keep them as private as the server.
-          </p>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+      <ol className="flex flex-col gap-3">
+        {steps.map((step, index) => (
+          <li key={step.title} className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
+              {index + 1}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <p className="text-sm font-medium">{step.title}</p>
+              <CommandBox command={step.command} />
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm text-muted-foreground">
+        Your current database is kept beside it, renamed <code className="font-mono text-xs">latestarr.db.before-restore-&lt;time&gt;</code>,
+        in case you change your mind.{" "}
+        <a href={RESTORE_DOCS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+          Full restore guide
+        </a>
+        .
+      </p>
+    </div>
+  );
+}
+
+// Always in view, not only with the restore steps: by the time someone is
+// restoring, it's too late to have kept the key.
+function KeepTheKeyNote() {
+  return (
+    <div className="flex gap-3 px-1 text-sm">
+      <KeyRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <p className="max-w-3xl text-muted-foreground">
+        <span className="font-medium text-foreground">Keep ENCRYPTION_KEY safe, separately.</span> Backups don&apos;t include
+        it, so without it a restored backup&apos;s source and email server passwords can&apos;t be read. Backups hold every
+        recipient&apos;s email address and your send history, so keep them as private as the server.
+      </p>
+    </div>
   );
 }
 
 export function BackupsPage() {
   const [overview, setOverview] = useState<BackupOverview | null>(null);
-  // Bumped by Discard, so the settings form starts again from what's saved.
-  const [settingsVersion, setSettingsVersion] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [backingUp, setBackingUp] = useState(false);
 
@@ -537,19 +616,14 @@ export function BackupsPage() {
       {overview ? (
         <>
           <StatusCard overview={overview} />
+          <ScheduleCard overview={overview} onSaved={setOverview} />
           <BackupsCard
             backups={overview.backups}
             onDeleted={(filename) =>
               setOverview((prev) => prev && { ...prev, backups: prev.backups.filter((b) => b.filename !== filename) })
             }
           />
-          <SettingsCard
-            key={settingsVersion}
-            overview={overview}
-            onSaved={setOverview}
-            onDiscard={() => setSettingsVersion((version) => version + 1)}
-          />
-          <RestoreCard newest={overview.backups[0]} />
+          <KeepTheKeyNote />
         </>
       ) : null}
     </div>
