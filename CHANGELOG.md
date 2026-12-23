@@ -11,6 +11,279 @@ means in practice.
 Releases are cut with [Changesets](https://github.com/changesets/changesets);
 see `CONTRIBUTING.md` for how to add a changeset to a PR.
 
+## [0.14.0] - 2026-12-23
+
+### New
+
+- a **Settings** page for admins (#496), under **System** in the sidebar, with the settings that apply to the whole install: ([#557](https://github.com/jshields-ca/LatestArr/pull/557))
+
+  - **Alerts** for failed sends and backups, which had their own Notifications page until now. Old links to it still work.
+  - **Check for new releases**, which you can now turn off here as well as with `LATESTARR_UPDATE_CHECK`. When that variable is set, it wins, and the switch is locked and says so.
+  - **Stay signed in for**: how long a sign-in lasts, 30 days by default.
+  - **Keep send history**: forever by default, or from 30 days to 5 years. Each newsletter's latest send is always kept.
+  - **System email**, the email server for password reset links. It moved here from the Email servers page.
+
+  Each change is recorded on the Logs page with who made it. Your own name, password and SSO link are on **Your account**.
+
+  <details><summary>Technical details</summary>
+
+  - `GET` and `PATCH /api/settings/app` are for admins only. They take `updateCheck`, `sessionDays` (1 to 365) and `sendHistoryDays` (30 to 3650, or null), each validated strictly. Unknown keys are refused, so a request can't write the settings table's other keys (version, backup status, migration markers). They return `{ settings, locked }`, where `locked` names the environment variable behind a setting.
+  - Settings are stored under the `appSettings` key. A change is written to `audit_events`.
+  - Send history is trimmed at startup, once a day, and when the setting is lowered. Only finished sends older than the limit are deleted (their per-recipient results and kept images go with them), never a newsletter's latest.
+  - The sign-in length applies to sessions created after a change. Existing sessions keep their expiry.
+
+  </details>
+
+- BookLore, BookOrbit and Grimmory sources can now read only the libraries you choose, the same way Plex, Jellyfin and the other sources do: on a newsletter, under **Sources**, pick **Only these** and tick the libraries to include. Useful for leaving out a comics or magazines library. Thanks to [crispybegs](https://github.com/crispybegs) for the sample feeds that made this possible. (#543) ([#552](https://github.com/jshields-ca/LatestArr/pull/552))
+
+  For this to pick up the newest books, leave the OPDS account's sort order at its default, **Recent**.
+
+  <details><summary>Technical details</summary>
+
+  With libraries chosen, the adapter reads each one's `/api/v1/opds/catalog?libraryId=N` feed (the link from `/api/v1/opds/libraries`, numeric id only, always requested on the source's own base URL) newest first back to the lookback window, then merges them newest first, each book once, capped at the newsletter's item limit. With **All libraries** it reads `/api/v1/opds/recent` as before. Libraries are listed and saved by that catalog number, since the entry ids (`urn:bookorbit:library:5`) don't fit a library filter; one with no catalog link isn't offered. A chosen library that no longer exists is skipped.
+
+  </details>
+
+- icons on buttons (#403). Each of **Your buttons** can show a small icon before its words: an app's icon (Plex, Jellyfin, Emby, Audiobookshelf, BookLore, BookOrbit, Grimmory, RomM, Tautulli), a symbol (play, film, book, music, calendar, chat and more) drawn in the button's text colour, or an image from an address. **Where to watch** buttons can show each app's icon too, with **Show each app's icon** under Buttons. ([#574](https://github.com/jshields-ca/LatestArr/pull/574))
+
+  - Icons go in the email as small PNG images, like an uploaded logo, so they show in Gmail and Outlook and don't depend on another site. An image address is copied into each email when it's sent; the preview links to it instead.
+  - Off unless you choose one, so existing newsletters look the same after updating.
+  - Code designs can use `{{icon.src}}` and `{{icon.width}}` inside `{{#each ctas}}` and `{{#each sourceButtons}}`.
+
+- a newsletter can have its own **From address** (#491), next to its From name and Reply-to under **Delivery**. Only admins can change it. It has to be at the email server's domain, so it stays covered by your SPF, DKIM and DMARC setup. To send from another domain, turn on **Allow any From address** under the email server's **Sender identity**. Leave it off unless that server is set up to send for that domain. The field warns you when an address will land in spam or be refused. ([#556](https://github.com/jshields-ca/LatestArr/pull/556))
+
+  **Updated:** a send that the mail server refused because of its From address now says so, and points to the newsletter's From address.
+
+  <details><summary>Technical details</summary>
+
+  - New `smtp_profiles.allow_any_from` column (migration 0017, default off), set through `POST`/`PATCH /api/smtp-profiles` as `allowAnyFrom`.
+  - `senderIdentity.fromEmail` is checked on `POST /api/newsletters` and `PATCH /api/newsletters/:id` only when it changes. It needs the admin role (otherwise 403), a chosen email server, and the email server's domain unless that server has `allowAnyFrom` (otherwise 400, with what to do). An address saved before this release keeps sending and saving other fields doesn't touch it, though the web app shows a deliverability warning. Anyone who can edit the newsletter can clear it, which goes back to the email server's address.
+  - Domains are compared case-insensitively on the part after the last `@`. Subdomains count as different domains.
+
+  </details>
+
+- A newsletter's **From name** and **Reply-to** can be set in its **Delivery** settings, when you create it or later. Left blank, the email server's are used, as before. Until now they could only be set through the API (#489). ([#551](https://github.com/jshields-ca/LatestArr/pull/551))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - Both fields write `senderIdentity` on `POST`/`PATCH /api/newsletters`. A cleared field is left out of the object rather than sent as `""`, and a `PATCH` that leaves no fields stores `null`. A `fromEmail` set through the API is kept as it is (#491 will add a field for it).
+  - The From name only changes the display name, never the address: `fromHeader` passes them separately (#414). Editors could already set these through the API, so the form doesn't widen who can.
+  - `docs/deliverability.md` and `docs/self-hosting.md` say where to set them.
+  </details>
+
+- A Pley source can sign in on Pley's own page instead of with a password ([#526](https://github.com/jshields-ca/LatestArr/issues/526)). LatestArr never sees the password, and its token can only read the libraries. It needs LatestArr at a public https address (`WEB_ORIGIN`) and Pley's "apps by other publishers" turned on; the username-and-password sign-in still works everywhere else. Where Pley's page can be used, the Add source dialog picks it for you. ([#564](https://github.com/jshields-ca/LatestArr/pull/564))
+
+  <details><summary>Technical details</summary>
+
+  - OAuth 2.1 with PKCE, as one of Pley's "apps by other publishers": each install is its own app, whose client ID is `WEB_ORIGIN/api/pley/client.json` (served publicly, scope `library`, grant types `authorization_code` and `refresh_token`), and Pley sends the browser back to `WEB_ORIGIN/api/pley/callback`. `GET /api/pley/oauth` and `POST /api/pley/authorize` are admin only. The sign-in waits in memory for 10 minutes, bound to the admin who started it, and the `iss` Pley sends back is checked. The browser signs in at the source's Public URL when it has one.
+  - New optional `SourceConnectionConfig.saveCredentials`: an adapter that has to change its credentials saves them through it (and updates `credentials` in place for the rest of that use). The server passes it wherever it builds a source's config.
+  - Pley's access tokens last an hour. Its refresh tokens each work once, and one used twice ends the sign-in, so refreshes are shared by everyone holding the same token, and a token's replacement is remembered for anyone who read it before it was saved. A refresh token goes out only after a fresh server proof. If Pley refuses an access token, LatestArr renews it and tries once more. Deleting the source revokes the grant.
+  - Pley's sign-in metadata must name the Base URL's own origin as its issuer and keep its consent page on that origin. LatestArr keeps only the page's path and puts it on the Base URL's (or Public URL's) origin, so the browser only goes to an address the admin typed. A source's Base URL must now be `http://` or `https://` (other schemes were never usable).
+
+  </details>
+
+- Pley is a source ([#526](https://github.com/jshields-ca/LatestArr/issues/526)). Newsletters can list Pley's new movies, TV episodes, music and audiobooks, with Watch on Pley buttons, library choice, and user import. Pley has no API key for its own API, so you sign in with a Pley username and password (and a two-step code, if the account uses it): LatestArr keeps only the sign-in Pley gives back, never the password, and signs it out when you delete the source. Thanks to [buddhaCode](https://github.com/buddhaCode) for asking for it and explaining how Pley works. ([#563](https://github.com/jshields-ca/LatestArr/pull/563))
+
+  <details><summary>Technical details</summary>
+
+  - New `packages/adapters/pley`, using Pley's native `/api` (session token as `Authorization: Bearer`, `X-Pley-Features: audiobooks` so audiobook libraries show). Movies, albums and audiobooks are read from `/api/libraries/{id}/items?sort=added`; TV walks shows in that order (by newest episode), reading each show's seasons and episodes, and stops at the first show whose newest episode is older than the window (at most 200 shows). Item links go to `/item/{id}` on the Public URL.
+  - Before the token is sent, the server proves it's the one signed in to: an HMAC-SHA256 answer to a random challenge on `GET /api/server`, under the key from `GET /api/server/proof-key` (kept with the token), believed for 30 minutes. A Pley without proofs is not checked.
+  - With "Show each item once across servers" on, episodes get their show's IMDb/TMDB IDs from `GET /api/items/{show}`. Movies get none: asking for a movie's details starts Pley reading its video ahead.
+  - New optional adapter hooks: `prepareCredentials` (turns typed credentials into what's stored, at add and when credentials are typed again; `SignInError` with `needs` gives a 400 naming the field, an unreachable server a 502) and `releaseCredentials` (best-effort, on delete and on signing in again).
+
+  </details>
+
+- podcasts get their own **Podcasts** section (#511). Audiobookshelf podcast libraries now bring in each newly downloaded episode, not just shows added for the first time, and a design folds a podcast's new episodes into one row ("3 new episodes"), as it does for TV. It's off until you turn it on: on a newsletter's **Sources**, turn on **Podcasts** next to **Includes** under your Audiobookshelf source. The section can be renamed and moved in a design like the others. Raised by [crispybegs](https://github.com/crispybegs) in #510. ([#554](https://github.com/jshields-ca/LatestArr/pull/554))
+
+  **Updated:** podcasts no longer appear in the **Audiobooks** section. Before, a podcast show added for the first time was listed there as an audiobook with a "Podcast" badge, and new episodes of shows you already had never showed up.
+
+  <details><summary>Technical details</summary>
+
+  - New media kind `podcast_episode` (section key `podcast` in a design's wording, counted as "podcast episodes"; renaming the section changes only its heading, as for TV). Missing from a saved design's section order, it goes last.
+  - Audiobookshelf reads a podcast library's episodes from its home page **Newest Episodes** shelf (`GET /api/libraries/:id/personalized?limit=N`), the only list of episodes by date downloaded; Audiobookshelf limits it to the last 60 days. Each episode is titled with its podcast's name, with the episode title as subtitle, the podcast's cover, the episode length, and a link to the podcast's page (Audiobookshelf has no page per episode).
+  - `supportsMediaKinds` is now `["audiobook", "podcast_episode"]` with `defaultMediaKinds: ["audiobook"]`, so existing newsletters don't change until a podcast kind is chosen. Podcast libraries list as `podcast_episode` in the library picker. Every read now lists the libraries first to tell book libraries from podcast ones.
+
+  </details>
+
+- **Show each item once across servers** (#392), for two servers over the same files, like Plex and Jellyfin or Emby. Turn it on under a newsletter's sources: a film, episode or audiobook both servers have is listed once, from the source listed first, when they give it the same IMDb, TMDB, TVDB or ISBN. It's off unless you turn it on, so nobody's newsletter changes on upgrade. ([#559](https://github.com/jshields-ca/LatestArr/pull/559))
+
+  <details><summary>Technical details</summary>
+
+  - New `NewItem.outsideIds` (`imdb`, `tmdb`, `tvdb`, `isbn`, `asin`) and `NewItem.show` (the show's IDs with season and episode numbers), normalised by `outsideIdsFrom` in adapter-core: IMDb ids lowercased, ISBN-10 written as ISBN-13, anything that doesn't look like an ID dropped.
+  - Plex asks for `includeGuids=1` on each library's recently added list. Jellyfin and Emby ask for the `ProviderIds` field. Audiobookshelf reads `isbn` and `asin` from a book's metadata.
+  - With the setting on (`fetchRecentItems({ outsideIds: true })`), Plex and Jellyfin/Emby also look up the shows of new episodes and seasons, 50 to a request and at most 150 shows per read. A failed lookup only loses the show's IDs.
+  - `mergeAcrossServers` runs after the same-server merge (#391). Items match when they're from different sources, of the same kind, and share any ID. An episode matches on its own IDs or on its show's IDs plus season and episode. A season row is left out when another source listed new episodes of it (#466). The kept copy gains details only the other had, as with Plex and Tautulli.
+  - New `newsletters.show_once_across_servers` column (migration 0019, default off), set with `PATCH /api/newsletters/:id`.
+  - Not yet covered: Tautulli and BookLore-family sources carry no outside IDs here, so their items are always listed. Most watched is not merged.
+
+  </details>
+
+- a failed send now says why (#512). Open the send's **Details** in **History**: each person who didn't get it shows the reason in plain words, such as "LatestArr couldn't connect to the email server", with the mail server's own message under it. When everyone failed for the same reason, it's said once at the top, with a link to **Email servers**. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+  <details><summary>Technical details</summary>
+
+  - `GET /api/newsletters` adds a `summary` to each newsletter: `sourceCount`, `recipientCount` (active, subscribed people across its groups, each counted once), `nextSendAt` (null when paused) and `lastRun` (`id`, `status`, `startedAt`, `finishedAt`, `itemCountIncluded`, `recipientCount`). Other newsletter responses are unchanged.
+  - A preview, test send or send that reads a source sets its status to `ok`, `lastCheckedAt` to now and clears `lastError`. A failure doesn't change the status. Only Test does that.
+  - The global rate limit (300 requests a minute) now applies only to `/api/*`. The stricter limits on sign-in routes are unchanged.
+
+  </details>
+
+- each newsletter's row shows its **next send** and how its **last send** went. Click **Last send** to open its History. A newsletter that can't send says so on its row, such as "Won't send: no email server", and turning on **Scheduled** for one warns you. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+  **Updated:** a source counts as tested once a preview or send has read it, so it no longer shows as "Not yet tested" on Sources and the dashboard after it has worked.
+
+  **Updated:** small headings are in sentence case rather than all caps, and the newsletter form no longer says "Schedule" twice. An email server that isn't picked reads "None chosen".
+
+- Choose where each source's **Where to watch** button appears. Edit a source on **Sources** and turn sections off under **Where to watch**: for example, turn off Books and Audiobooks on Jellyfin when your books live in BookOrbit, and only **Read on BookOrbit** shows there. The choice applies to every newsletter and doesn't change what's read from the source. Sources you don't change keep the buttons they have today. Thanks to [chiefcastor](https://github.com/chiefcastor) for asking (#540). ([#550](https://github.com/jshields-ca/LatestArr/pull/550))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - New nullable `source_connections.watch_kinds` (migration `0016_where_to_watch`). Null means every kind, as before. `POST` and `PATCH /api/sources` take `watchKinds` (media kinds, or `null` to reset); kinds the source doesn't have are dropped, and a choice of all of them is stored as `null` so a kind the source gains later shows its button too.
+  - `buildSourceButtons` keeps only the chosen kinds. A source left with none gets no button anywhere, including the top and end placements. Sources sharing a Public URL (Plex and its Tautulli) still make one button, under every kind either one keeps.
+  - The design editor's sample uses the same choice.
+  </details>
+
+- a **Your account** page for your own settings (#496), in place of the Edit profile dialog. They're saved to your account so they follow you to any browser: ([#558](https://github.com/jshields-ca/LatestArr/pull/558))
+
+  - **Name, password and SSO link**, as before.
+  - **Theme:** dark, light, or match your device. The theme button in the header saves to your account too.
+  - **Time zone and clock:** show dates in a time zone of your choice, on a 12-hour or 24-hour clock. Newsletters keep their own time zone for sending.
+  - **Sign-ins:** see each browser or device you're signed in on, when it was last used, and sign one out, or **Sign out everywhere else**.
+  - **Update notices** (admins): turn off the new release notice. A security release still shows. Hiding a notice until the next release now holds in every browser, not just the one you hid it in.
+
+  <details><summary>Technical details</summary>
+
+  - New `users.preferences` (JSON) and `sessions.last_seen_at` columns (migration 0018). Preferences are checked one by one with a strict schema (`theme`, `timeZone`, `timeFormat`, `updateNotices`, `dismissedUpdate`), so an unknown key or time zone is refused, and a stored value that no longer parses falls back to its default.
+  - `PATCH /api/auth/me` takes `preferences` (only the keys sent change). `GET /api/auth/me` and sign-in return them.
+  - `GET /api/auth/sessions` lists your own sessions that haven't expired. `DELETE /api/auth/sessions/:id` signs one out, and `POST /api/auth/sessions/sign-out-others` signs out all but the current one. The id shown is a hash of the stored key, never the cookie or the key itself, and only your own sessions can be signed out. Sign-outs are logged.
+  - `last_seen_at` is written at most every 5 minutes per session.
+  - Until the account has a theme, each browser keeps its own, so nobody's theme changes on upgrade.
+
+  </details>
+
+### Improved
+
+- the pages under **System** are easier to scan, and there's one fewer of them. ([#576](https://github.com/jshields-ca/LatestArr/pull/576))
+
+  - **Settings** and **Your account** share one layout: what each group is for on the left, its settings on the right, and one **Save changes** for the page.
+  - **Backups:** the schedule reads as a sentence, with **Change** beside it. Each backup has its own **Restore steps**, with its file name already in the commands.
+  - **Users:** what each role can do is above the list, before you choose one.
+
+  <details><summary>Technical details</summary>
+
+  - `/notifications` redirects to `/settings#alerts`. The API is unchanged: Settings still saves through `PATCH /api/settings/app`, `PUT /api/notifications` and `PUT /api/settings/system-mail`, and sends only the parts that changed. If one is refused, the others stay saved and the page says which wasn't.
+  - Your account saves everything in one `PATCH /api/auth/me`. The password fields only appear after **Change password**, so a browser's saved password can't leave unsaved changes behind.
+  - Dropdowns now pass on `aria-describedby`, so a screen reader reads the hint beside **Clock** and the others that have one.
+  - After linking SSO, the callback returns to `/account` rather than `/`.
+
+  </details>
+
+### Fixed
+
+- small accessibility fixes from an automated check of every page and dialog, on desktop and phone, light and dark (#512). ([#573](https://github.com/jshields-ca/LatestArr/pull/573))
+
+  - When a setting is locked by LatestArr's environment, the note saying so is no longer faded, so it's readable. The switch and its label still are.
+  - The **Settings** link on Email servers is underlined, so it doesn't rely on colour alone.
+  - The GitHub and star buttons at the foot of the sidebar have more room between them, and the star's pop-up has a name for screen readers.
+
+- loading pages no longer counts toward the rate limit, so reloading a few pages quickly can't show a "Rate limit exceeded" error page. The limit still covers the API. ([#555](https://github.com/jshields-ca/LatestArr/pull/555))
+
+### Other
+
+- **Changed:** the Add newsletter dialog now picks the newsletter's sources and who it goes to (#512), so a new newsletter can be ready to send without a second trip into its settings. ([#569](https://github.com/jshields-ca/LatestArr/pull/569))
+
+  - **Sources** and **Send to** lists in the dialog. Every source and the first recipient group start ticked; untick any you don't want. If one can't be connected, the newsletter is still added and a message names what to connect from the newsletter.
+  - The **Add newsletter** button stays in view while the rest of the dialog scrolls, so it's never below the fold on a phone.
+  - **Lookback (days)** now reads **Include items added in the last [7] days**, in the dialog and in each newsletter's settings.
+
+- **Updated:** The SQLite library (better-sqlite3) is now version 13. Nothing changes in how LatestArr stores or backs up data, and no action is needed. ([#548](https://github.com/jshields-ca/LatestArr/pull/548))
+
+  <details>
+  <summary>Technical details</summary>
+
+  - better-sqlite3 12.11.1 → 13.2.0 (bundled SQLite 3.54.1). Version 13 ships ready-built binaries for Linux (glibc and musl), macOS and Windows on x64 and arm64 inside the package, so installing it no longer downloads or compiles anything. It sets `"gypfile": false` to say so, but pnpm still ran `node-gyp rebuild` because the package was listed in `pnpm.onlyBuiltDependencies`. That failed in the Docker build, whose Alpine stage has no Python or compiler. better-sqlite3 now moves to `pnpm.ignoredBuiltDependencies`, so pnpm skips the build and the bundled binary loads at run time. The Dockerfile is unchanged, and the image gains no build tools. Supersedes #468.
+  </details>
+
+- **Changed:** the dashboard leads with what's going out next and anything that needs you (#512). ([#571](https://github.com/jshields-ca/LatestArr/pull/571))
+
+  - **Coming up** lists each scheduled newsletter by its next send, who it goes to, and a **Preview** of what it would send now. A newsletter that can't send says why. Paused newsletters are left out, with a count.
+  - **Needs attention** lists failed or partly sent last sends, sources that can't be read, and scheduled newsletters missing an email server, sources or recipients, each with a link to fix it. With nothing to fix it says so.
+  - The setup checklist goes once the required steps are done. Optional steps still to do (failure alerts, a second admin) are listed under **Worth doing** at the foot of the page.
+
+- **Changed:** easier-to-read small text in emails (#499), and help for Gmail's phone apps in dark mode (#384). The Default design otherwise looks the same. ([#566](https://github.com/jshields-ca/LatestArr/pull/566))
+
+  - Dates, "and 3 more", "From the library" and the footer now read at 4.5:1 or better (WCAG AA). On the Default design they use Secondary text (#7c5a68 in place of #9c8290, which was 3.5:1). A custom design keeps its fainter shade wherever that already passes.
+  - The date line under each item is shorter, so it no longer wraps mid-date on a phone: "Added Dec 20 · Out Jun 4, 2026".
+  - Type badges (Movie, Ebook, "3 new episodes") are 12px, up from 11px.
+  - The design editor warns when a logo looks like dark lettering on a transparent background and has no dark mode version, and a dark design's hint now says Gmail's iPhone app may still turn it light.
+  - The README's known-gaps line now says what Gmail's apps do and what to avoid in a custom design.
+
+  <details><summary>Technical details</summary>
+
+  - `render/design.ts`: the palette's `subtle` colour is Secondary text faded 30% only when that clears 4.5:1 on both the card and the page tint, otherwise Secondary text itself. The hand-tuned `#9c8290` is gone, and the dark-mode rule for `subtle` is left out when it's the same colour as Secondary text. `default-design.snapshot.test.ts` was updated on purpose.
+  - New item variables `{{addedAtShort}}` ("Dec 20") and `{{releaseDateShort}}` ("Jun 4, 2026"), following the design's date order, for code designs too. `{{addedAtFormatted}}` and `{{releaseDateFormatted}}` are unchanged.
+  - The logo check (`lib/logo-tone.ts`) samples the image on a 64px canvas in the browser. A logo URL on a site that doesn't allow cross-origin reads can't be checked, so it gets no warning.
+
+  </details>
+
+- **Changed:** the design editor is easier to find your way around (#498). ([#577](https://github.com/jshields-ca/LatestArr/pull/577))
+
+  - **A list of the email's parts,** in the order the email shows them: top edge, logo, title, intro, notice, sections, most watched, buttons, footer note. Colours, font and items are above it, and custom CSS below. Each row says what's set, and one part opens at a time with the preview beside it.
+  - **A warning on the row** when something in it needs a look, such as text that's hard to read, or a button that has to be finished before you can save.
+  - **One Colours part.** The four main colours come first, then the ones you've changed. The rest are folded away, each saying what it follows until you change it. A part with its own colours, such as Buttons, shows the same ones too.
+  - **Section order and names are one list,** in Sections.
+  - **A new colour picker.** Click a swatch for a saturation and brightness area, a hue slider, the design's own colours, your recent colours, and **Pick from screen** where the browser has an eyedropper (Chrome and Edge). It works by keyboard too. The hex box stays.
+  - **Contrast beside every colour:** "Aa 5.8:1", marked when text in that colour would be hard to read (under 4.5:1).
+  - **A formatting toolbar** on the intro, notice and footer note: bold, italic, link and list, with Ctrl+B, Ctrl+I and Ctrl+K. Alignment is a set of buttons on the same toolbar, and the Markdown hint is said once.
+  - Smaller fixes: the date range example matches the sample preview; "Most items per section" says it takes 1 to 100.
+
+  <details><summary>Technical details</summary>
+
+  - New `components/design-parts.tsx` (the list and the open part). A design that's edited as code keeps its panels beside the code.
+  - New `components/colour-field.tsx` (`ColourField`, `ContrastChip`), using the existing Radix popover. Recent colours are kept in `localStorage` (`latestarr.recentColours`, up to 8).
+  - `lib/colour.ts` gains `hexToHsv` and `hsvToHex`.
+  - No settings or API changes: saved designs are untouched.
+
+  </details>
+
+- **Security:** Updated Fastify to 5.12.10 for GitHub's high advisory [GHSA-xf8g-mcp2-r5vm](https://github.com/advisories/GHSA-xf8g-mcp2-r5vm), along with Nodemailer 10.6.7 and the rest of [#565](https://github.com/jshields-ca/LatestArr/pull/565). Fastify could send a protected response after its sign-in check had already said no, if the client hung up at just the wrong moment and a later hook was still running. LatestArr's sign-in check and two of its recipient routes are built that way, so the advisory applies on paper; we couldn't make it happen against LatestArr, but there's no reason to wait on it. No action is needed beyond updating as usual. ([#573](https://github.com/jshields-ca/LatestArr/pull/573))
+
+- **Security:** Cleared GitHub's advisories for `parse5` ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84), high) and `postcss-selector-parser` ([GHSA-67xj-gfww-g738](https://github.com/advisories/GHSA-67xj-gfww-g738), moderate), both ways to make the server spend a long time on specially crafted input. Both come in through MJML, which LatestArr uses to build each email: `parse5` reads the email's HTML and `postcss-selector-parser` reads a design's Custom CSS. The worst case was a slow or stuck render, not access to anything. MJML hasn't updated them yet, so LatestArr now asks for the fixed versions itself (`parse5` 8.1.1, `postcss-selector-parser` 7.2.1); emails come out byte-for-byte the same. No action is needed beyond updating as usual. ([#575](https://github.com/jshields-ca/LatestArr/pull/575))
+
+- **Changed:** Recipients is split into **People** and **Groups** tabs (#512), so neither list pushes the other off the screen. ([#572](https://github.com/jshields-ca/LatestArr/pull/572))
+
+  - Each tab shows how many it holds. A link can open straight to groups with `/recipients?tab=groups`.
+  - Someone's status now shows as a badge: **Inactive** and **Unsubscribed** stand out, and Active stays quiet. Pause or resume someone from **Edit** (the new **Active** switch) or with the bulk actions, instead of a switch on every row.
+  - **What Inactive and Unsubscribed mean** opens a short explainer, in place of the paragraph that sat above the list.
+  - **Delete** for people and groups moved into each row's **More** menu, beside **Edit**.
+
+- **Changed:** every list keeps one or two actions in view and the rest under **More** (#512), and the Designs page shows each design as a card (#498). ([#568](https://github.com/jshields-ca/LatestArr/pull/568))
+
+  - **More menu** (the ⋯ button) on Sources, Email servers, Newsletters, Designs, Users and Backups. Delete is always last in it, behind the same confirmation as before, and never beside an everyday action: on Newsletters it used to sit next to Send now.
+    - Sources: **Test connection** and **Edit** in view; Import users and Delete in More.
+    - Email servers: **Test connection** and **Edit**; Delete in More.
+    - Newsletters: **Preview** and **Send now**; Delete in More.
+    - Users: the role; Reset password, Deactivate or Reactivate, and Delete in More.
+    - Backups: **Download**; Delete in More.
+  - **Newsletters on a phone:** Scheduled sits on its own line, then Preview and Send now side by side at equal width, instead of two uneven rows.
+  - **Designs page:** each design is a card with a drawing of its email's top (colours, top edge, layout), who uses it, and **Edit** (**Duplicate to edit** for Default). Duplicate and Delete are in More. Deleting a design in use names the newsletter that falls back to Default.
+
+  <details><summary>Technical details</summary>
+
+  - New `RowMoreMenu` in `components/list-row.tsx` and `components/ui/dropdown-menu.tsx` (new dependency `@radix-ui/react-dropdown-menu`). The menu is non-modal, so a dialog opened from it (Import users, Reset password) keeps the page hidden from screen readers.
+  - `components/design-thumbnail.tsx` draws the thumbnail from the design's settings; it doesn't render the email. Code designs get a plain "Code design" tile.
+  - Recipients keeps its own actions until the Recipients rework (#512).
+
+  </details>
+
+- **Changed:** forms on a page now save from a bar that appears when you change something (#512), so it's always clear what still needs saving. ([#570](https://github.com/jshields-ca/LatestArr/pull/570))
+
+  - On a newsletter's Details, Settings, Your account and the backup schedule, a bar with **Unsaved changes**, **Discard** and **Save changes** appears once you change a field, and stays at the bottom of the screen while the form is in view. **Discard** puts every field back as last saved. Ctrl/Cmd+S still saves.
+  - Switches and pickers beside a form, like a newsletter's Design, Sources and Recipient groups, still save as soon as you change them and say "Saved" beside them. Dialogs keep Save in their footer.
+  - A newsletter's row now says "Last 7 days" instead of "7-day lookback".
+
 ## [0.13.3] - 2026-12-18
 
 ### Other
