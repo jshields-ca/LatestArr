@@ -85,36 +85,38 @@ export function effectiveColour(colors: DesignSettings["colors"], key: AdvancedC
   }
 }
 
+/** The part of the design a hard-to-read pair is in, as the editor lists them. */
+export type ContrastPart = "colours" | "items" | "title" | "buttons";
+
 export interface ContrastWarning {
   label: string;
   ratio: number;
-  // Shown with the button options rather than the colours.
-  buttons: boolean;
+  part: ContrastPart;
 }
 
 /** Colour pairs in the design whose text would be hard to read. */
 export function contrastWarnings(settings: DesignSettings): ContrastWarning[] {
   const { colors } = settings;
-  const pairs: [string, string, string, boolean?][] = [
+  const pairs: [string, string, string, ContrastPart?][] = [
     ["Text on the background", colors.text, colors.background],
     ["Secondary text on the background", colors.muted, colors.background],
-    ["Label text on the label background", effectiveColour(colors, "labelText"), effectiveColour(colors, "labelBackground")],
+    ["Label text on the label background", effectiveColour(colors, "labelText"), effectiveColour(colors, "labelBackground"), "items"],
     ["Links on the background", effectiveColour(colors, "link"), colors.background],
   ];
   // The count bubbles (#518) only once the design gives them a colour, so
   // a design that has never touched them gets no new warning.
   if (colors.countText || colors.countBackground) {
-    pairs.push(["Count text on the count background", effectiveColour(colors, "countText"), effectiveColour(colors, "countBackground")]);
+    pairs.push(["Count text on the count background", effectiveColour(colors, "countText"), effectiveColour(colors, "countBackground"), "title"]);
   }
   const styles = [settings.buttons.style, settings.buttons.sourceStyle];
   if (styles.includes("filled")) {
-    pairs.push(["Button text on the button colour", effectiveColour(colors, "buttonText"), effectiveColour(colors, "buttonBackground"), true]);
+    pairs.push(["Button text on the button colour", effectiveColour(colors, "buttonText"), effectiveColour(colors, "buttonBackground"), "buttons"]);
   }
   if (styles.includes("outline")) {
-    pairs.push(["Outlined buttons on the background", effectiveColour(colors, "buttonBackground"), colors.background, true]);
+    pairs.push(["Outlined buttons on the background", effectiveColour(colors, "buttonBackground"), colors.background, "buttons"]);
   }
   return pairs
-    .map(([label, fg, bg, buttons = false]) => ({ label, ratio: contrastRatio(fg, bg), buttons }))
+    .map(([label, fg, bg, part = "colours"]) => ({ label, ratio: contrastRatio(fg, bg), part }))
     .filter((pair) => pair.ratio < MIN_CONTRAST);
 }
 
