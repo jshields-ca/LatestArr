@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { KeyRound, Loader2, Plus, UserCheck, UserX } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
@@ -307,9 +308,18 @@ export function UsersPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Users"
-        description="Everyone who can sign in to LatestArr, and what they can do."
+        description="Everyone who can sign in to LatestArr."
         actions={users ? <AddUserDialog ssoEnabled={ssoEnabled} onAdded={(u) => setUsers((prev) => [...(prev ?? []), u])} /> : null}
       />
+
+      <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
+        {ROLES.map((role) => (
+          <div key={role} className="flex flex-col gap-0.5">
+            <dt className="font-semibold">{ROLE_LABELS[role]}</dt>
+            <dd className="text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</dd>
+          </div>
+        ))}
+      </dl>
 
       {loadError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -345,7 +355,11 @@ export function UsersPage() {
                   </p>
                 }
                 actions={
-                  isMe ? null : (
+                  isMe ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link to="/account">Your account</Link>
+                    </Button>
+                  ) : (
                     <>
                       <Select
                         className="h-8 w-28"
@@ -393,12 +407,6 @@ export function UsersPage() {
           })}
         </div>
       ) : null}
-
-      <p className="text-sm text-muted-foreground">
-        Change your own name or password from your name at the top of the page, then Edit profile. Viewers see newsletters,
-        designs, and send history. Editors also manage newsletters, designs, and recipients, and can send. Admins can
-        do everything, including sources, email servers, notifications, users, and logs.
-      </p>
     </div>
   );
 }

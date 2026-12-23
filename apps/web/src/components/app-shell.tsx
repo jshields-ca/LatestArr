@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { ChevronDown, LogOut, Menu, Pencil, Sparkles, Star } from "lucide-react";
+import { ChevronDown, LogOut, Menu, Sparkles, Star, UserRound } from "lucide-react";
 
 import { useAuth } from "@/components/auth-provider";
 import { Logo } from "@/components/logo";
 import { UpdateDialog, UpdateMarker, useAdminUpdate, VersionLabel } from "@/components/update-notice";
-import { EditProfileDialog } from "@/components/edit-profile-dialog";
 import { ThemeSync, ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -206,9 +205,9 @@ function AppFooter() {
  * Name, email and account actions at the foot of the phone menu. The email
  * gets its own `title` so the full address is available where it truncates.
  */
-function UserSummary() {
+function UserSummary({ onNavigate }: { onNavigate: () => void }) {
   const { user, logout } = useAuth();
-  const [profileOpen, setProfileOpen] = useState(false);
+  const followLink = useGuardedLink();
 
   return (
     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -224,14 +223,20 @@ function UserSummary() {
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" size="icon" onClick={() => setProfileOpen(true)} aria-label="Edit profile" title="Edit profile">
-          <Pencil />
+        <Button asChild variant="ghost" size="icon">
+          <Link
+            to="/account"
+            onClick={(event) => followLink(event, "/account", onNavigate)}
+            aria-label="Your account"
+            title="Your account"
+          >
+            <UserRound />
+          </Link>
         </Button>
         <Button variant="ghost" size="icon" onClick={() => void logout()} aria-label="Sign out" title="Sign out">
           <LogOut />
         </Button>
       </div>
-      <EditProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
     </div>
   );
 }
@@ -249,53 +254,53 @@ function RoleBadge() {
 
 /**
  * The header's account menu (#332): the name opens a small menu with the
- * email, Edit profile and Sign out, each with its label, in place of a row
+ * email, Your account and Sign out, each with its label, in place of a row
  * of bare icons where Sign out sat one slip from the theme switch.
  */
 function AccountMenu() {
   const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const followLink = useGuardedLink();
 
   return (
-    <>
-      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" className="max-w-64 gap-2 px-2.5" aria-label={`${user?.displayName ?? "Account"}${user && user.role !== "admin" ? ` ${ROLE_LABELS[user.role]}` : ""}, account menu`}>
-            <span className="truncate">{user?.displayName}</span>
-            {/* A space the row doesn't draw, so the name and role read as two
-                words ("Sam Editor") and match the button's label (#473). */}{" "}
-            <RoleBadge />
-            <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" aria-label="Account" className="flex w-64 flex-col gap-1 p-2">
-          <div className="px-2 py-1.5">
-            <p className="truncate text-sm font-medium">{user?.displayName}</p>
-            <p className="truncate text-xs text-muted-foreground" title={user?.email || undefined}>
-              {user?.email}
-            </p>
-          </div>
-          <div className="my-1 h-px bg-border" aria-hidden="true" />
-          <Button
-            variant="ghost"
-            className="justify-start"
-            onClick={() => {
+    <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" className="max-w-64 gap-2 px-2.5" aria-label={`${user?.displayName ?? "Account"}${user && user.role !== "admin" ? ` ${ROLE_LABELS[user.role]}` : ""}, account menu`}>
+          <span className="truncate">{user?.displayName}</span>
+          {/* A space the row doesn't draw, so the name and role read as two
+              words ("Sam Editor") and match the button's label (#473). */}{" "}
+          <RoleBadge />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="Account" className="flex w-64 flex-col gap-1 p-2">
+        <div className="px-2 py-1.5">
+          <p className="truncate text-sm font-medium">{user?.displayName}</p>
+          <p className="truncate text-xs text-muted-foreground" title={user?.email || undefined}>
+            {user?.email}
+          </p>
+        </div>
+        <div className="my-1 h-px bg-border" aria-hidden="true" />
+        <Button asChild variant="ghost" className="justify-start">
+          <Link
+            to="/account"
+            onClick={(event) => {
+              // Before any question about unsaved changes, so it isn't
+              // asked from behind the menu.
               setMenuOpen(false);
-              setProfileOpen(true);
+              followLink(event, "/account");
             }}
           >
-            <Pencil />
-            Edit profile
-          </Button>
-          <Button variant="ghost" className="justify-start" onClick={() => void logout()}>
-            <LogOut />
-            Sign out
-          </Button>
-        </PopoverContent>
-      </Popover>
-      <EditProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
-    </>
+            <UserRound />
+            Your account
+          </Link>
+        </Button>
+        <Button variant="ghost" className="justify-start" onClick={() => void logout()}>
+          <LogOut />
+          Sign out
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -376,7 +381,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const followLink = useGuardedLink();
 
-  // Back from linking SSO in the profile (#317).
+  // Back from linking SSO on Your account (#317).
   useEffect(() => {
     const outcome = takeSsoOutcome();
     if (!outcome) return;
@@ -421,7 +426,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="mt-auto flex flex-col gap-3">
                 <SidebarFoot />
                 <div className="border-t border-border pt-3">
-                  <UserSummary />
+                  <UserSummary onNavigate={() => setMobileNavOpen(false)} />
                 </div>
               </div>
             </SheetContent>

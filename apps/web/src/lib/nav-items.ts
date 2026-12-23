@@ -6,7 +6,6 @@ import {
   Send,
   Palette,
   ScrollText,
-  BellRing,
   DatabaseBackup,
   UserCog,
   Settings,
@@ -38,8 +37,7 @@ export const navItems: NavItem[] = [
   { to: "/recipients", label: "Recipients", icon: Users, minRole: "editor", group: "Send" },
   { to: "/sources", label: "Sources", icon: Server, minRole: "viewer", group: "Connect" },
   { to: "/smtp", label: "Email servers", icon: Mail, minRole: "admin", group: "Connect" },
-  { to: "/settings", label: "App settings", icon: Settings, minRole: "admin", group: "System" },
-  { to: "/notifications", label: "Notifications", icon: BellRing, minRole: "admin", group: "System" },
+  { to: "/settings", label: "Settings", icon: Settings, minRole: "admin", group: "System" },
   { to: "/users", label: "Users", icon: UserCog, minRole: "admin", group: "System" },
   { to: "/backups", label: "Backups", icon: DatabaseBackup, minRole: "admin", group: "System" },
   { to: "/logs", label: "Logs", icon: ScrollText, minRole: "admin", group: "System" },
@@ -53,6 +51,8 @@ export const navItems: NavItem[] = [
  */
 export function landingPath(from: string | undefined, role: string | undefined): string {
   if (!from) return "/";
-  const page = navItems.find((item) => item.to !== "/" && (from === item.to || from.startsWith(`${item.to}/`)));
+  // Alerts had a page of their own before 0.14.0; it's part of Settings now.
+  const path = from === "/notifications" ? "/settings" : from;
+  const page = navItems.find((item) => item.to !== "/" && (path === item.to || path.startsWith(`${item.to}/`)));
   return page && !hasRole(role, page.minRole) ? "/" : from;
 }

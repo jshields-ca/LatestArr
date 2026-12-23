@@ -69,4 +69,15 @@ describe("App routing", () => {
 
     expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
   });
+
+  // Alerts had a page of their own before 0.14.0.
+  it("sends an old Notifications link to Settings", async () => {
+    renderApp("/notifications");
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("opens Your account for any role", async () => {
+    renderApp("/account");
+    expect(await screen.findByRole("heading", { level: 1, name: "Your account" })).toBeInTheDocument();
+  });
 });

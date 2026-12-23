@@ -233,7 +233,7 @@ LatestArr only connects out to what you set up, plus one check of its own:
 - **Your email servers**, to send newsletters, tests and alerts.
 - **Your webhooks**, for failure alerts, if you set any.
 - **Your SSO provider**, if you set one up.
-- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Turn it off under **App settings**, or set `LATESTARR_UPDATE_CHECK=false`, which wins over the setting. Either way, no request is made. The compose file only passes in the settings it lists, so a compose file from before 0.13.2 needs this line under `environment:` first:
+- **GitHub's API, once a day,** to see whether a newer release is out. It's one request for the latest release, with nothing about your install in it: no version and no ID. GitHub sees the server's IP address, as it does when Docker pulls the image. Only admins see the answer, as **Update available** at the foot of the sidebar, or **Security update** with a banner on the dashboard when the release fixes a security problem. Turn it off under **Settings**, or set `LATESTARR_UPDATE_CHECK=false`, which wins over the setting. Either way, no request is made. The compose file only passes in the settings it lists, so a compose file from before 0.13.2 needs this line under `environment:` first:
 
   ```yaml
   LATESTARR_UPDATE_CHECK: ${LATESTARR_UPDATE_CHECK:-}
@@ -257,7 +257,7 @@ LatestArr works with any standard OIDC provider, using PKCE. It's been used with
 Password sign-in stays available alongside SSO.
 
 - **Letting someone in with SSO:** add them on the **Users** page with the email their provider uses, and leave the password blank. Their first SSO sign-in links to that account if the provider marks the email as verified (`email_verified`). SSO never creates accounts by itself.
-- **Linking an existing account:** sign in with your password, select your name in the header, choose **Edit profile**, then **Link SSO**. This works whatever email the provider has, verified or not. **Unlink SSO** is there too, for accounts that also have a password.
+- **Linking an existing account:** sign in with your password, select your name in the header, choose **Your account**, then **Link SSO**. This works whatever email the provider has, verified or not. **Unlink SSO** is there too, for accounts that also have a password.
 - **Signing in from another address,** such as the LAN IP: your provider always returns you to `OIDC_REDIRECT_URI`, so **Continue with SSO** first moves you to that address, and you're signed in there.
 - **If SSO doesn't sign you in,** the sign-in page says why, and the Logs page has the detail, for example an unverified email, or no account with that email.
 
@@ -269,7 +269,7 @@ The **Users** page lists everyone who can sign in, with their role. Only admins 
 | --- | --- |
 | **Viewer** | See newsletters, designs, previews, send history (without recipients' addresses), and which sources are connected. Can't change anything. |
 | **Editor** | Everything a viewer can, plus create, edit and delete newsletters and designs, send newsletters and tests, and manage recipients and groups. |
-| **Admin** | Everything, including sources, email servers, notifications, users, backups and logs. |
+| **Admin** | Everything, including sources, email servers, users, settings, backups and logs. |
 
 Pages and buttons a role can't use are hidden, and the server refuses those requests too. On the Users page you can:
 
@@ -279,24 +279,26 @@ Pages and buttons a role can't use are hidden, and the server refuses those requ
 - **Deactivate** someone to sign them out and block sign-in, or **reactivate** them later.
 - **Delete** a user. Designs they made are kept.
 
-You can't deactivate, delete or change the role of your own account, and the last active admin can't be removed. Change your own name or password from **Edit profile**, under your name in the header.
+You can't deactivate, delete or change the role of your own account, and the last active admin can't be removed. Change your own name or password on [Your account](#your-own-settings).
 
-## App settings
+## Settings
 
-Admins can change settings for the whole install on the **App settings** page, under **System** in the sidebar. Settings that are only yours are under [Edit profile](#your-own-settings).
+Admins can change settings for the whole install on the **Settings** page, under **System** in the sidebar. Settings that are only yours are on [Your account](#your-own-settings).
 
-- **Check for new releases:** see [What LatestArr connects to](#what-latestarr-connects-to). If `LATESTARR_UPDATE_CHECK` is set, it wins, and the switch is locked and says so.
+- **Alerts:** hear about failed sends and backups. See [Failure alerts](#failure-alerts). They had their own page, **Notifications**, before 0.14.0.
+- **System email:** the email server for password reset links. It used to be on the Email servers page.
+
 - **Stay signed in for:** how long before people have to sign in again. The default is 30 days, and it can be set from 1 to 365. A change applies to new sign-ins.
 - **Keep send history:** how long to keep who got each send and what was in it. The default is forever, or choose from 30 days to 5 years. Older sends are deleted when you save and once a day after that. Each newsletter's latest send is always kept.
-- **System email:** the email server for password reset links. It used to be on the Email servers page.
+- **Check for new releases:** see [What LatestArr connects to](#what-latestarr-connects-to). If `LATESTARR_UPDATE_CHECK` is set, it wins, and the switch is locked and says so.
 
 Each change is recorded on the **Logs** page with who made it. Settings that decide who LatestArr trusts (`ENCRYPTION_KEY`, `WEB_ORIGIN`, `TRUST_PROXY`, `PUBLIC_URL`, `OIDC_*` and the rest) stay in the environment only, so a stolen admin session can't change them.
 
 ## Your own settings
 
-Everyone can change their own settings under **Edit profile**, in the menu with your name in the header. They're saved to your account, so they follow you to any browser you sign in on.
+Everyone can change their own settings on the **Your account** page. Open it from your name in the header, or from the foot of the menu on a phone. They're saved to your account, so they follow you to any browser you sign in on.
 
-- **Profile:** your display name, password and SSO link. A new password signs you out everywhere else.
+- **Profile and password:** your display name, password and SSO link. A new password signs you out everywhere else.
 - **Display:** the theme (dark, light, or match your device), the time zone dates are shown in, and a 12-hour or 24-hour clock. These only change how the app shows dates to you. Each newsletter keeps its own time zone for sending.
 - **Update notices** (admins): turn off the notice when a new release is out. A security release is still shown. Hiding a notice until the next release also holds in every browser.
 - **Sign-ins:** each browser or device you're signed in on, when it was last used, and the address it signed in from. Sign out one you don't recognize, or choose **Sign out everywhere else**, then change your password.
@@ -307,8 +309,8 @@ Forgotten your password? From the easiest fix to the last resort:
 
 1. **Ask another admin** to use **Reset password** on the **Users** page. You get a temporary password and choose your own at your next sign-in.
 2. **Use "Forgot password?"** on the sign-in page. It emails a link that works once, for 30 minutes. It only appears when:
-   - an admin has chosen a **System email** server on the **App settings** page;
-   - `WEB_ORIGIN` matches the address you use. If it doesn't, the links would be broken, and App settings says so.
+   - an admin has chosen a **System email** server under **Settings**;
+   - `WEB_ORIGIN` matches the address you use. If it doesn't, the links would be broken, and Settings says so.
 
    The page gives the same answer whether or not the email has an account, and sends an account at most one email every couple of minutes.
 3. **Run the recovery command on the server.** It works without email. Running commands on the host already means you control the install, so that's the proof of ownership.
@@ -338,7 +340,7 @@ The same lines go to `docker logs latestarr`. The page keeps the latest 500 entr
 
 ## Failure alerts
 
-The **Notifications** page can alert you when:
+Under **Settings**, **Alerts** can tell you when:
 
 - a scheduled send fails, including a newsletter that can't send at all;
 - a scheduled send only reaches some recipients;
@@ -378,7 +380,7 @@ A newsletter row also warns when it **won't send**: no email server, no sources,
 
 ## Backups
 
-By default, LatestArr backs up its database every day at 3:00 AM and keeps the last seven. The time is in `TZ`, or UTC if that's unset. On the **Backups** page (admins only) you can change the schedule and what's kept, **Back up now**, and download or delete backups.
+By default, LatestArr backs up its database every day at 3:00 AM and keeps the last seven. The time is in `TZ`, or UTC if that's unset. On the **Backups** page (admins only) you can change the schedule and what's kept, **Back up now**, and download or delete backups. **Restore steps** beside a backup shows the commands to restore that one.
 
 - **One `.zip` file each,** named like `latestarr-backup-20260929T030000Z-v0.12.0-scheduled.zip`. It holds the database and a `manifest.json`, with the version, time, item counts, and a fingerprint of your key, never the key itself.
 - **Safe while running:** backups use SQLite's online backup and pass SQLite's integrity check before they're kept. A failed backup shows on the Backups and Logs pages, and alerts you if you've turned that on.

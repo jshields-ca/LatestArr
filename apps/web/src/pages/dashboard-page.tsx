@@ -487,7 +487,7 @@ export function DashboardPage() {
       key: "alerts",
       label: "Get failure alerts",
       description: "Hear by email or webhook when a newsletter fails to send.",
-      href: "/notifications",
+      href: "/settings#alerts",
       done: alertsOn,
       optional: true,
     },

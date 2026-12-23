@@ -112,7 +112,7 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Connect a source")).toBeInTheDocument();
     expect(screen.getByText("Create a newsletter")).toBeInTheDocument();
     expect(screen.getAllByText("Optional")).toHaveLength(3);
-    expect(screen.getByRole("link", { name: /^Get failure alerts/ })).toHaveAttribute("href", "/notifications");
+    expect(screen.getByRole("link", { name: /^Get failure alerts/ })).toHaveAttribute("href", "/settings#alerts");
     expect(screen.getByRole("link", { name: /^Add another admin/ })).toHaveAttribute("href", "/users");
     expect(screen.queryByText("Setup checklist")).not.toBeInTheDocument();
   });
@@ -155,7 +155,7 @@ describe("DashboardPage", () => {
 
     // The optional steps still undone are listed at the foot.
     expect(screen.getByText("Worth doing")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Get failure alerts/ })).toHaveAttribute("href", "/notifications");
+    expect(screen.getByRole("link", { name: /^Get failure alerts/ })).toHaveAttribute("href", "/settings#alerts");
 
     // Recent send detail: which newsletter, item/recipient counts, outcome.
     expect(await screen.findByText("Sent")).toBeInTheDocument();

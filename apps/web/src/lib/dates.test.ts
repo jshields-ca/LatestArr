@@ -70,7 +70,7 @@ describe("dates", () => {
     expect(text).not.toMatch(/\d:\d\d/);
   });
 
-  // #496: the time zone and clock chosen in Edit profile.
+  // #496: the time zone and clock chosen on Your account.
   describe("with a chosen time zone and clock", () => {
     afterEach(() => setDatePreferences(null));
     // 03:30 UTC on Nov 9 is still Nov 8 in Honolulu (UTC-10, no clock changes).

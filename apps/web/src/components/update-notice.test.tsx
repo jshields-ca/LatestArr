@@ -165,7 +165,7 @@ describe("update notice", () => {
     await actor.click(await within(sidebar()).findByRole("button", { name: "v0.13.1" }));
     const dialog = await screen.findByRole("dialog", { name: "The update check is off" });
     expect(dialog).toHaveTextContent("LATESTARR_UPDATE_CHECK=false");
-    expect(within(dialog).getByRole("link", { name: "App settings" })).toHaveAttribute("href", "/settings");
+    expect(within(dialog).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings#new-releases");
     expect(within(dialog).getByRole("definition")).toHaveTextContent("0.13.1");
     expect(dialog).not.toHaveTextContent("Last checked");
   });

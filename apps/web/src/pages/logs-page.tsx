@@ -153,7 +153,7 @@ export function LogsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Logs"
-        description="What LatestArr has been doing: newsletter sends, delivery and source problems, sign-ins, and settings changes along with who made them. Shows the latest 500 entries since the server last started; the same lines appear in docker logs."
+        description="Sends, sign-ins, problems and settings changes: the latest 500 since LatestArr last started. The same lines appear in docker logs."
         actions={
           <div className="flex items-center gap-2">
             <Select

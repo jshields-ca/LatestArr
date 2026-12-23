@@ -733,7 +733,7 @@ export function SmtpProfilesPage() {
         <p className="text-sm text-muted-foreground">
           Password reset links go out through the email server chosen under{" "}
           <Link to="/settings#system-email" className="text-tertiary underline underline-offset-2">
-            App settings
+            Settings
           </Link>
           .
         </p>

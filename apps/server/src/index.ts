@@ -56,13 +56,13 @@ backupScheduler.refresh();
 // only registers static serving when the path actually exists.
 const staticRoot =
   process.env.STATIC_ROOT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
-// Once now, then daily, unless turned off in App settings or with
+// Once now, then daily, unless turned off in Settings or with
 // LATESTARR_UPDATE_CHECK=false, which wins (#495, #496).
 const updates = new UpdateChecker({ current: appVersion, logger, enabled: loadAppSettings(db).updateCheck });
 updates.start();
 if (!updates.status().enabled) {
   logger.info(
-    appSettingLocks().updateCheck ? "Update check is off (LATESTARR_UPDATE_CHECK=false)" : "Update check is off (App settings)",
+    appSettingLocks().updateCheck ? "Update check is off (LATESTARR_UPDATE_CHECK=false)" : "Update check is off (Settings)",
   );
 }
 

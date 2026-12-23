@@ -15,9 +15,9 @@ const MESSAGES: Record<SsoOutcome, string> = {
   expired: "That SSO sign-in didn't finish: it took too long, or started on a different address. Please try again.",
   failed: "Your identity provider didn't complete the sign-in. Try again; if it keeps happening, an admin can check LatestArr's logs.",
   "unverified-email":
-    "Your identity provider didn't confirm your email address, so LatestArr couldn't match it to your account. Sign in with your password, then link SSO from your profile.",
+    "Your identity provider didn't confirm your email address, so LatestArr couldn't match it to your account. Sign in with your password, then link SSO on Your account, under your name.",
   "not-linked":
-    "Your SSO account isn't linked to a LatestArr account. Sign in with your password, then link SSO from your profile, or ask an admin to add you.",
+    "Your SSO account isn't linked to a LatestArr account. Sign in with your password, then link SSO on Your account, under your name, or ask an admin to add you.",
   linked: "SSO is linked. You can now sign in with it.",
   "link-taken": "That SSO account is already linked to another LatestArr account.",
   "link-failed": "Linking SSO didn't finish. Please try again.",

@@ -218,7 +218,7 @@ describe("linking SSO to a signed-in account (#317)", () => {
       claims: () => ({ sub: "idp-user", email: "someone-else@example.com", email_verified: false }),
     });
     const done = await callback({ latestarr_oidc_flow: flow!, latestarr_session: cookie });
-    expect(done.headers.location).toBe("/?sso=linked");
+    expect(done.headers.location).toBe("/account?sso=linked");
     const [link] = await db.select().from(oidcIdentities);
     expect(link).toMatchObject({ userId: user.id, subject: "idp-user" });
 
@@ -239,7 +239,7 @@ describe("linking SSO to a signed-in account (#317)", () => {
 
     mockAuthorizationCodeGrant.mockResolvedValueOnce({ claims: () => ({ sub: "idp-user" }) });
     const done = await callback({ latestarr_oidc_flow: `${FLOW}.link.${user.id}`, latestarr_session: cookie });
-    expect(done.headers.location).toBe("/?sso=link-taken");
+    expect(done.headers.location).toBe("/account?sso=link-taken");
   });
 
   it("needs the session that started linking", async () => {

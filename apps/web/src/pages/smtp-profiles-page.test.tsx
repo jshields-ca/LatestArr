@@ -303,10 +303,10 @@ describe("SmtpProfilesPage", () => {
 });
 
 describe("System email", () => {
-  it("points to App settings, where it's chosen now (#496)", async () => {
+  it("points to Settings, where it's chosen now (#496)", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { smtpProfiles: [exampleProfile] }));
     renderPage();
-    const link = await screen.findByRole("link", { name: "App settings" });
+    const link = await screen.findByRole("link", { name: "Settings" });
     expect(link).toHaveAttribute("href", "/settings#system-email");
   });
 });
