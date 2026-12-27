@@ -4,7 +4,7 @@ import { formatDate, formatMediumDate, formatPeriod, formatShortDate } from "./d
 import { DEFAULT_WORDING, type Wording } from "./wording.js";
 import { renderNote } from "./notes.js";
 import { summaryText } from "./plain-text.js";
-import mjml2html from "mjml";
+import { compileMjml } from "./compile-mjml.js";
 import { MAX_SHOWN_ITEMS } from "./design.js";
 import type { SourceButton } from "./source-buttons.js";
 
@@ -648,8 +648,7 @@ export async function renderMjmlTemplate(
   // "soft" validation still returns best-effort HTML for a malformed
   // code design rather than aborting the send outright — a markup
   // mistake shouldn't take down a newsletter that otherwise has
-  // real content to deliver. ignoreIncludes (MJML 5's default, pinned
-  // here) stops a code design's <mj-include> reading files off the server.
-  const { html } = await mjml2html(wrappedMjml, { validationLevel: "soft", ignoreIncludes: true });
+  // real content to deliver (see compile-mjml.ts for the options and limits).
+  const { html } = await compileMjml(wrappedMjml);
   return html;
 }

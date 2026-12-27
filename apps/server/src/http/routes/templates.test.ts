@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDb, designImages, runMigrations, sourceConnections, type Db } from "@latestarr/db";
+import { createDb, designImages, runMigrations, sourceConnections, type Db, users } from "@latestarr/db";
 import type { FastifyInstance } from "fastify";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -334,6 +334,27 @@ describe("code designs", () => {
     expect(body.html).toContain("Hey folks!");
     expect(body.html).toContain("The Quiet Harbour");
     expect(body.warnings).toEqual([{ line: 4, message: "Attribute bogus is illegal" }]);
+  });
+
+  // The web app previews a design by sending its markup, so viewers have to
+  // be able to send a saved design's, but nothing else.
+  it("previews only saved code for a viewer, and any code for an editor", async () => {
+    await app.inject(authed({ method: "POST", url: "/api/templates", payload: { name: "Code", mode: "code", compiledMjml: CODE } }));
+    const preview = (mjml: string) =>
+      app.inject(authed({ method: "POST", url: "/api/templates/preview", payload: { mjml, settings: {} } }));
+    const changed = CODE.replace("{{title}}", "{{title}}!");
+
+    await db.update(users).set({ role: "viewer" });
+    expect((await preview(CODE)).statusCode).toBe(200);
+    const refused = await preview(changed);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: "role_required", role: "editor" });
+    // Options designs aren't affected.
+    const options = await app.inject(authed({ method: "POST", url: "/api/templates/preview", payload: { settings: { layout: "grid" } } }));
+    expect(options.statusCode).toBe(200);
+
+    await db.update(users).set({ role: "editor" });
+    expect((await preview(changed)).statusCode).toBe(200);
   });
 
   it("refuses to preview or save code with a Handlebars error, saying which line", async () => {
