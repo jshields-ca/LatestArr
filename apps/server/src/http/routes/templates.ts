@@ -1,6 +1,6 @@
 import { getAdapter } from "@latestarr/adapter-core";
 import { type Db, designImages, newsletters, sourceConnections, templates } from "@latestarr/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveButtonIcons } from "../../pipeline/button-icons.js";
@@ -20,6 +20,7 @@ import {
 import { checkCodeTemplate, type CodeCheck } from "../../render/code-template.js";
 import { buildDesignMjml, designSettingsSchema, parseDesignSettings } from "../../render/design.js";
 import { renderDesignSample, sampleSourceButtons } from "../../render/design-sample.js";
+import { hasRole, ROLE_LABELS } from "../../auth/roles.js";
 import { changedFields } from "../log-fields.js";
 import { requireAuth } from "../require-auth.js";
 import { parseBody } from "../validate.js";
@@ -67,6 +68,16 @@ function codeErrorReply(check: CodeCheck) {
   return { error: `Line ${first!.line}: ${first!.message}`, issues: check };
 }
 
+/** Whether this is exactly a saved code design's markup. */
+async function isSavedCode(db: Db, mjml: string): Promise<boolean> {
+  const [match] = await db
+    .select({ id: templates.id })
+    .from(templates)
+    .where(and(eq(templates.mode, "code"), eq(templates.compiledMjml, mjml)))
+    .limit(1);
+  return match !== undefined;
+}
+
 interface IdParams {
   id: string;
 }
@@ -102,6 +113,13 @@ export function registerTemplateRoutes(app: FastifyInstance, db: Db): void {
       const { settings, mjml, newsletterId } = body;
       let warnings: CodeCheck["warnings"] = [];
       if (mjml !== undefined) {
+        // Viewers can look at the code designs there are, not run markup of
+        // their own: writing a design needs the Editor role.
+        if (!hasRole(request.sessionUser!.role, "editor") && !(await isSavedCode(db, mjml))) {
+          return reply
+            .code(403)
+            .send({ error: `You need the ${ROLE_LABELS.editor} role to do that`, code: "role_required", role: "editor" });
+        }
         const check = await checkCodeTemplate(mjml);
         if (check.errors.length > 0) return reply.code(422).send(codeErrorReply(check));
         warnings = check.warnings;
