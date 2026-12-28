@@ -43,4 +43,13 @@ describe("htmlToPlainText", () => {
     expect(text.match(/github\.com/g)).toHaveLength(1);
     expect(text).not.toMatch(/\n{3,}/);
   });
+
+  it("separates the count bubbles under the date range", () => {
+    const bubble = (text: string) => `<span class="latestarr-count" style="display:inline-block;">${text}</span>`;
+    const html = `<div>Dec 21 – 28, 2026 · 6 new</div><div>${bubble("3 movies")}${bubble("2 episodes")}${bubble("1 book")}</div><div>Movies</div>`;
+    const text = htmlToPlainText(html);
+
+    expect(text).toContain("3 movies, 2 episodes, 1 book\n");
+    expect(text).not.toContain("1 book,");
+  });
 });

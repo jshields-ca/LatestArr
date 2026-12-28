@@ -2,10 +2,12 @@ import type { NewItem } from "@latestarr/adapter-core";
 import { describe, expect, it } from "vitest";
 import {
   buildDesignMjml,
+  DARK_MODE_MARKER,
   DEFAULT_DESIGN_SETTINGS,
   designContentVariables,
   type DesignSettings,
   designSettingsSchema,
+  expandDarkModeMarker,
   parseDesignSettings,
 } from "./design.js";
 import { renderDesignSample } from "./design-sample.js";
@@ -907,3 +909,26 @@ describe("renderDesignSample", () => {
     expect(html).toContain("+ 1 more book &rarr;");
   });
 });
+
+// Code designs keep the markup they were written with, so one saved before
+// 0.14.0 still draws its faintest text in the old faded shade (#9c8290 on
+// the Default colours), which #499 stopped using. Its dark-mode rule stays.
+describe("dark mode for code designs saved before 0.14.0", () => {
+  it("still lightens the old faded shade", () => {
+    const head = expandDarkModeMarker(DARK_MODE_MARKER, DEFAULT_DESIGN_SETTINGS);
+    expect(head).toContain('[style*="color:#9c8290"], [style*="color: #9c8290"] { color:#baa8b1 !important; }');
+    expect(head).toContain('[data-ogsc] [style*="color:#9c8290"], [data-ogsc] [style*="color: #9c8290"] { color:#baa8b1 !important; }');
+  });
+
+  it("works out the old shade from a custom palette", () => {
+    const settings = designSettingsSchema.parse({ colors: { muted: "#336699", background: "#ffffff" } });
+    const head = expandDarkModeMarker(DARK_MODE_MARKER, settings);
+    // 70% Secondary text, 30% background: what 0.13.x used.
+    expect(head).toContain('[style*="color:#7094b8"]');
+  });
+
+  it("leaves designs made with options as they are", () => {
+    expect(buildDesignMjml(DEFAULT_DESIGN_SETTINGS)).not.toContain("#9c8290");
+  });
+});
+

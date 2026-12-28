@@ -474,7 +474,25 @@ function withSpaced(selector: string): string[] {
 // This declares support and swaps each of the design's inline colours for
 // its dark counterpart, matched by value, so no element needs its own
 // class. A design that is already dark is left as it is.
-function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edge?: TopEdge, spaced = false): string {
+// The faintest text's shade before #499 (0.13.x and earlier). Code designs
+// written then still carry it in their markup, so their dark mode keeps a
+// rule for it.
+const PRE_0140_DEFAULT_SUBTLE = "#9c8290";
+function pre0140Subtle(p: Palette): string {
+  const defaults = DEFAULT_DESIGN_SETTINGS.colors;
+  return p.muted === defaults.muted && p.background === defaults.background
+    ? PRE_0140_DEFAULT_SUBTLE
+    : mix(p.muted, p.background, 0.3);
+}
+
+function darkModeHead(
+  p: Palette,
+  withDarkLogo = false,
+  notice?: NoticeType,
+  edge?: TopEdge,
+  spaced = false,
+  codeDesign = false,
+): string {
   const declare = `<mj-raw><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"></mj-raw>`;
   if (!isLight(p.background)) return `
     ${declare}`;
@@ -496,6 +514,9 @@ function darkModeHead(p: Palette, withDarkLogo = false, notice?: NoticeType, edg
     [[`[style*="color:${p.muted}"]`], `color:${d.muted} !important;`, false],
     // Left out when it's Secondary text itself, which the rule above covers.
     ...(p.subtle === p.muted ? [] : [[[`[style*="color:${p.subtle}"]`], `color:${d.subtle} !important;`, false] as [string[], string, boolean]]),
+    ...(codeDesign && ![p.subtle, p.muted].includes(pre0140Subtle(p))
+      ? [[[`[style*="color:${pre0140Subtle(p)}"]`], `color:${mix(pre0140Subtle(p), "#ffffff", 0.3)} !important;`, false] as [string[], string, boolean]]
+      : []),
     [[`[style*="color:${p.accent}"]`], `color:${d.accent} !important;`, false],
     [[`[style*="background:${p.accentTint}"]`], `background:${d.accentTint} !important;`, true],
     [[`[style*="solid ${p.border}"]`], `border-color:${d.border} !important;`, false],
@@ -982,7 +1003,7 @@ export const DARK_MODE_MARKER = "<!-- latestarr:dark-mode (dark-mode colours for
 const DARK_MODE_MARKER_PATTERN = /<!--\s*latestarr:dark-mode\b[^>]*-->/;
 
 export function expandDarkModeMarker(mjml: string, settings: DesignSettings): string {
-  return mjml.replace(DARK_MODE_MARKER_PATTERN, () => darkModeHead(paletteFor(settings), hasDarkLogo(settings), undefined, undefined, true).trim());
+  return mjml.replace(DARK_MODE_MARKER_PATTERN, () => darkModeHead(paletteFor(settings), hasDarkLogo(settings), undefined, undefined, true, true).trim());
 }
 
 // Whether the logo options name a dark-mode image (it may still fail to
