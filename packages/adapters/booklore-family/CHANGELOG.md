@@ -1,5 +1,24 @@
 # @latestarr/adapter-booklore-family
 
+## 0.14.0
+
+### Minor Changes
+
+- [#552](https://github.com/jshields-ca/LatestArr/pull/552) [`5a2512f`](https://github.com/jshields-ca/LatestArr/commit/5a2512f536a0da2fec03a29d2c2c1e87b9aef174) - **New:** BookLore, BookOrbit and Grimmory sources can now read only the libraries you choose, the same way Plex, Jellyfin and the other sources do: on a newsletter, under **Sources**, pick **Only these** and tick the libraries to include. Useful for leaving out a comics or magazines library. Thanks to [crispybegs](https://github.com/crispybegs) for the sample feeds that made this possible. ([#543](https://github.com/jshields-ca/LatestArr/issues/543))
+
+  For this to pick up the newest books, leave the OPDS account's sort order at its default, **Recent**.
+
+  <details><summary>Technical details</summary>
+
+  With libraries chosen, the adapter reads each one's `/api/v1/opds/catalog?libraryId=N` feed (the link from `/api/v1/opds/libraries`, numeric id only, always requested on the source's own base URL) newest first back to the lookback window, then merges them newest first, each book once, capped at the newsletter's item limit. With **All libraries** it reads `/api/v1/opds/recent` as before. Libraries are listed and saved by that catalog number, since the entry ids (`urn:bookorbit:library:5`) don't fit a library filter; one with no catalog link isn't offered. A chosen library that no longer exists is skipped.
+
+  </details>
+
+### Patch Changes
+
+- Updated dependencies [[`ecf88e5`](https://github.com/jshields-ca/LatestArr/commit/ecf88e5af501d9b27f8555c3942c3dfcad032b27), [`e459a2e`](https://github.com/jshields-ca/LatestArr/commit/e459a2e8cd70ffc4619f776853b0f6d6320d140a), [`2cb48fd`](https://github.com/jshields-ca/LatestArr/commit/2cb48fd24a7cf5abe16b608b88b3d622f83e0cfa), [`5f5cb05`](https://github.com/jshields-ca/LatestArr/commit/5f5cb056596c06784cfcd17cf391317a1c4f08c4)]:
+  - @latestarr/adapter-core@0.14.0
+
 ## 0.13.3
 
 ### Patch Changes
