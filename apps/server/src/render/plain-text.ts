@@ -30,6 +30,27 @@ export function summaryText(value: string | undefined): string | undefined {
   return text || undefined;
 }
 
+// Between the count bubbles ("3 movies, 2 episodes") in the plain text.
+const COUNT_SEPARATOR = ", ";
+
+interface DomNode {
+  type?: string;
+  data?: string;
+  attribs?: Record<string, string>;
+  next?: DomNode | null;
+}
+
+// The element after this one, past any whitespace between them.
+function nextElement(node: DomNode): DomNode | undefined {
+  let next = node.next;
+  while (next && next.type === "text" && !next.data?.trim()) next = next.next;
+  return next ?? undefined;
+}
+
+function isCountBubble(node: DomNode | undefined): boolean {
+  return Boolean(node?.attribs?.class?.split(/\s+/).includes("latestarr-count"));
+}
+
 // The plain-text part sent alongside every newsletter's HTML. Spam filters
 // score HTML-only mail worse, and some readers (and screen-reader users
 // on text clients) only see this part. Derived from the rendered HTML so
@@ -49,7 +70,16 @@ export function htmlToPlainText(html: string): string {
       { selector: "table", format: "block" },
       { selector: "tr", format: "block" },
       { selector: "td", format: "block" },
+      // The count bubbles under the date range ("3 movies", "2 episodes")
+      // sit side by side in the HTML, so in text they'd run together.
+      { selector: "span.latestarr-count", format: "countBubble" },
     ],
+    formatters: {
+      countBubble: (elem, walk, builder) => {
+        walk(elem.children, builder);
+        if (isCountBubble(nextElement(elem))) builder.addInline(COUNT_SEPARATOR);
+      },
+    },
   })
     .replace(/\n{3,}/g, "\n\n")
     .trim();
