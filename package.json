@@ -21,7 +21,7 @@
     "@changesets/cli": "^3.2.0",
     "@changesets/get-github-info": "^1.0.1",
     "prettier": "^3.10.3",
-    "turbo": "^2.11.17"
+    "turbo": "^2.11.18"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
